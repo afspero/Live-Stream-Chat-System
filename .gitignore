@@ -1,0 +1,24 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+bin/
+dist/
+tmp/
+
+# Test & coverage
+*.test
+*.out
+coverage.html
+
+# Profiling outputs
+*.pprof
+*.prof
+
+# Env & IDE
+.env
+.vscode/
+.idea/
+.DS_Store

@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live-Stream-Chat-System 弹幕调试台</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 12px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--err);
+      box-shadow: 0 0 8px var(--err);
+      transition: all 0.2s;
+    }
+    .dot.connected {
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    label {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    input, select, button {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    input:focus { border-color: var(--accent); }
+    button {
+      cursor: pointer;
+      font-weight: 500;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button.primary {
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #fff;
+    }
+    button.primary:hover { background: #0369a1; }
+    button.danger {
+      background: #991b1b;
+      border-color: #991b1b;
+      color: #fff;
+    }
+    button.danger:hover { background: #7f1d1d; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 12px;
+      min-height: 0;
+    }
+    @media (max-width: 900px) {
+      .main { grid-template-columns: 1fr; }
+    }
+    .stage-wrap, .log-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-height: 0;
+    }
+    .panel-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .stage {
+      flex: 1;
+      position: relative;
+      background: radial-gradient(circle at 30% 20%, #1e293b 0%, #020617 100%);
+      overflow: hidden;
+    }
+    .stage-hint {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(148, 163, 184, 0.25);
+      font-size: 20px;
+      font-weight: 600;
+      pointer-events: none;
+      user-select: none;
+    }
+    .danmaku {
+      position: absolute;
+      white-space: nowrap;
+      font-size: 20px;
+      font-weight: 600;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+      will-change: transform;
+      pointer-events: none;
+      left: 100%;
+    }
+    .logs {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .log-item {
+      word-break: break-all;
+      padding: 3px 6px;
+      border-radius: 4px;
+      background: rgba(15, 23, 42, 0.45);
+    }
+    .log-item.sys { color: var(--muted); }
+    .log-item.tx { color: #7dd3fc; }
+    .log-item.rx { color: #86efac; }
+    .log-item.err { color: #fca5a5; }
+    .ts { color: #64748b; margin-right: 6px; }
+
+    .composer {
+      display: flex;
+      gap: 8px;
+      padding: 12px 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .composer input[type="text"] { flex: 1; min-width: 220px; }
+    .composer input[type="color"] {
+      width: 36px;
+      height: 32px;
+      padding: 2px;
+      cursor: pointer;
+    }
+    .stats {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <span id="statusDot" class="dot"></span>
+      <span>Live-Stream-Chat-System 调试台</span>
+      <span id="statusText" style="font-size:12px;color:var(--muted);font-weight:400;">未连接</span>
+    </div>
+    <div class="controls">
+      <label>WS 地址 <input id="wsUrl" value="ws://localhost:8080/ws" style="width:190px" /></label>
+      <label>房间 <input id="roomId" type="number" value="1001" style="width:76px" /></label>
+      <label>用户 <input id="userId" type="number" value="101" style="width:76px" /></label>
+      <label>模式
+        <select id="payloadMode">
+          <option value="text" selected>纯文本 (Day 1)</option>
+          <option value="json">JSON (Day 2+)</option>
+        </select>
+      </label>
+      <button id="connectBtn" class="primary">连接</button>
+      <button id="disconnectBtn" class="danger" disabled>断开</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <section class="stage-wrap">
+      <div class="panel-header">
+        <span>弹幕飘屏预览</span>
+        <div class="stats">
+          <span>已发: <strong id="txCount">0</strong></span>
+          <span>已收: <strong id="rxCount">0</strong></span>
+        </div>
+      </div>
+      <div id="stage" class="stage">
+        <div class="stage-hint">LIVE-STREAM-CHAT-SYSTEM</div>
+      </div>
+    </section>
+
+    <section class="log-wrap">
+      <div class="panel-header">
+        <span>消息帧日志</span>
+        <button id="clearLogBtn" style="padding:3px 8px;font-size:12px;">清空</button>
+      </div>
+      <div id="logs" class="logs"></div>
+    </section>
+  </div>
+
+  <div class="composer">
+    <input id="colorPicker" type="color" value="#ffffff" title="弹幕颜色" />
+    <input id="msgInput" type="text" placeholder="输入弹幕内容，回车发送..." disabled />
+    <button id="sendBtn" class="primary" disabled>发送</button>
+    <button id="burstBtn" disabled title="连发 10 条测试广播/批量聚合">连发 10 条</button>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let ws = null;
+    let txCount = 0;
+    let rxCount = 0;
+
+    // 默认给每个标签页随机一个 userId，方便多标签测试
+    $("userId").value = Math.floor(100 + Math.random() * 900);
+
+    function nowStr() {
+      return new Date().toLocaleTimeString("zh-CN", { hour12: false, fractionalSecondDigits: 3 });
+    }
+
+    function appendLog(type, text) {
+      const div = document.createElement("div");
+      div.className = `log-item ${type}`;
+      div.innerHTML = `<span class="ts">[${nowStr()}]</span>${escapeHtml(text)}`;
+      const logs = $("logs");
+      logs.appendChild(div);
+      if (logs.children.length > 300) logs.removeChild(logs.firstChild);
+      logs.scrollTop = logs.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function shootDanmaku(text, color = "#ffffff") {
+      const stage = $("stage");
+      const el = document.createElement("div");
+      el.className = "danmaku";
+      el.textContent = text;
+      el.style.color = color || "#ffffff";
+      const trackCount = Math.max(4, Math.floor((stage.clientHeight - 36) / 34));
+      const track = Math.floor(Math.random() * trackCount);
+      el.style.top = `${14 + track * 34}px`;
+      stage.appendChild(el);
+
+      const totalDist = stage.clientWidth + el.offsetWidth + 40;
+      const duration = 4500 + Math.random() * 2000;
+      const anim = el.animate(
+        [{ transform: "translateX(0px)" }, { transform: `translateX(-${totalDist}px)` }],
+        { duration, easing: "linear" }
+      );
+      anim.onfinish = () => el.remove();
+    }
+
+    function setConnected(ok) {
+      $("statusDot").classList.toggle("connected", ok);
+      $("statusText").textContent = ok ? `已连接 (房间 ${$("roomId").value})` : "未连接";
+      $("connectBtn").disabled = ok;
+      $("disconnectBtn").disabled = !ok;
+      $("msgInput").disabled = !ok;
+      $("sendBtn").disabled = !ok;
+      $("burstBtn").disabled = !ok;
+    }
+
+    function connect() {
+      const base = $("wsUrl").value.trim();
+      const roomId = $("roomId").value.trim();
+      const userId = $("userId").value.trim();
+      const sep = base.includes("?") ? "&" : "?";
+      const fullUrl = `${base}${sep}room_id=${encodeURIComponent(roomId)}&user_id=${encodeURIComponent(userId)}`;
+
+      appendLog("sys", `正在连接 ${fullUrl} ...`);
+      try {
+        ws = new WebSocket(fullUrl);
+      } catch (e) {
+        appendLog("err", `连接创建失败: ${e.message}`);
+        return;
+      }
+
+      ws.onopen = () => {
+        setConnected(true);
+        appendLog("sys", "WebSocket 握手成功 (101 Switching Protocols)");
+        $("msgInput").focus();
+      };
+
+      ws.onmessage = (evt) => {
+        const raw = evt.data;
+        appendLog("rx", `← ${raw}`);
+
+        // 同时兼容 Day 1 纯文本、Day 2+ 单条 JSON、Day 8+ 批量 JSON 数组
+        try {
+          const parsed = JSON.parse(raw);
+          const list = Array.isArray(parsed) ? parsed : [parsed];
+          for (const item of list) {
+            rxCount++;
+            if (typeof item === "object" && item !== null && item.content !== undefined) {
+              shootDanmaku(item.content, item.color || "#ffffff");
+            } else {
+              shootDanmaku(String(item));
+            }
+          }
+        } catch {
+          rxCount++;
+          shootDanmaku(String(raw), "#ffffff");
+        }
+        $("rxCount").textContent = rxCount;
+      };
+
+      ws.onerror = () => {
+        appendLog("err", "WebSocket 发生错误（检查服务端是否启动、端口/路径是否正确）");
+      };
+
+      ws.onclose = (evt) => {
+        setConnected(false);
+        appendLog("sys", `连接已关闭 (code=${evt.code}, reason=${evt.reason || "none"})`);
+        ws = null;
+      };
+    }
+
+    function sendOne(text) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const mode = $("payloadMode").value;
+      let payload = text;
+      if (mode === "json") {
+        payload = JSON.stringify({
+          room_id: Number($("roomId").value),
+          user_id: Number($("userId").value),
+          content: text,
+          color: $("colorPicker").value,
+          sent_at: Date.now(),
+        });
+      }
+      ws.send(payload);
+      txCount++;
+      $("txCount").textContent = txCount;
+      appendLog("tx", `→ ${payload}`);
+    }
+
+    $("connectBtn").addEventListener("click", connect);
+    $("disconnectBtn").addEventListener("click", () => ws && ws.close(1000, "client close"));
+    $("clearLogBtn").addEventListener("click", () => { $("logs").innerHTML = ""; });
+
+    $("sendBtn").addEventListener("click", () => {
+      const text = $("msgInput").value.trim();
+      if (!text) return;
+      sendOne(text);
+      $("msgInput").value = "";
+      $("msgInput").focus();
+    });
+
+    $("msgInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") $("sendBtn").click();
+    });
+
+    $("burstBtn").addEventListener("click", () => {
+      for (let i = 1; i <= 10; i++) {
+        sendOne(`666 弹幕测试 #${i}`);
+      }
+    });
+  </script>
+</body>
+</html>

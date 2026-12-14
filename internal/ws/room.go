@@ -1,0 +1,132 @@
+package ws
+
+import (
+	"log"
+	"sync/atomic"
+)
+
+// defaultBroadcastBufSize 房间广播入口缓冲大小，削峰吸收瞬时并发上行弹幕
+const defaultBroadcastBufSize = 256
+
+// Room 代表单个直播间，通过独立 goroutine（Run）串行管理房内所有连接与广播：
+// 1) 不同房间各自独立循环，彻底隔离热点房间，消除跨房间锁竞争
+// 2) 房内所有对 clients map 的读写均收口在 Run() 单协程内，天然无锁、无数据竞争
+type Room struct {
+	id         int64
+	clients    map[*Client]struct{} // 在线客户端集合（value 为 0 字节空结构体，模拟 Set）
+	register   chan *Client         // 客户端进房通道
+	unregister chan *Client         // 客户端退房通道
+	broadcast  chan []byte          // 待广播消息通道
+
+	online  atomic.Int64       // 当前房间在线人数（供外部/监控无锁并发安全读取）
+	done    chan struct{}      // 房间无人回收退出时 close，通知外部停止阻塞等待该房间
+	onEmpty func(int64, *Room) // 房间空置退出时的回调函数，用于通知 Hub 删除 map 索引
+}
+
+// NewRoom 创建一个新的直播间实例（调用方需自行启动 go room.Run()）
+func NewRoom(id int64, onEmpty func(int64, *Room)) *Room {
+	return &Room{
+		id:         id,
+		clients:    make(map[*Client]struct{}),
+		register:   make(chan *Client),
+		unregister: make(chan *Client),
+		broadcast:  make(chan []byte, defaultBroadcastBufSize),
+		done:       make(chan struct{}),
+		onEmpty:    onEmpty,
+	}
+}
+
+// isClosed 非阻塞检查房间是否已空置关闭（Go 内存模型保证 close(done) happens-before 读出零值）
+func (r *Room) isClosed() bool {
+	select {
+	case <-r.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// Run 独占当前房间的事件循环：串行处理进房、退房、广播三个事件
+func (r *Room) Run() {
+	for {
+		select {
+		case client := <-r.register:
+			r.clients[client] = struct{}{}
+			r.online.Store(int64(len(r.clients)))
+			log.Printf("room %d: user %d joined, online=%d",
+				r.id, client.UserID, len(r.clients))
+
+		case client := <-r.unregister:
+			// 先判断存在性，防止重复注销触发重复 close(client.send) panic
+			if _, ok := r.clients[client]; ok {
+				delete(r.clients, client)
+				r.online.Store(int64(len(r.clients)))
+
+				// 关闭权唯一收口在此处：close(client.send) 后，WritePump 读到 ok==false 自动优雅退出
+				close(client.send)
+
+				if dropped := client.Dropped(); dropped > 0 {
+					log.Printf("room %d: user %d left (dropped=%d), online=%d",
+						r.id, client.UserID, dropped, len(r.clients))
+				} else {
+					log.Printf("room %d: user %d left, online=%d",
+						r.id, client.UserID, len(r.clients))
+				}
+
+				// 最后一个观众离开：先 close(done) 阻止新人继续注册到旧房间，再通知 Hub 删除索引并退出协程
+				if len(r.clients) == 0 {
+					close(r.done)
+					if r.onEmpty != nil {
+						r.onEmpty(r.id, r)
+					}
+					log.Printf("room %d: empty, closed", r.id)
+					return
+				}
+			}
+
+		case msg := <-r.broadcast:
+			for client := range r.clients {
+				select {
+				case client.send <- msg:
+					// 正常投递到该客户端的异步写队列
+				default:
+					// 慢客户端背压隔离：写缓冲满时非阻塞丢弃普通弹幕并原子计数，
+					// 绝不阻塞 Room.Run()，从而保护同房间其他正常观众不受影响
+					client.dropped.Add(1)
+				}
+			}
+		}
+	}
+}
+
+// TryRegister 尝试将客户端注册进房间：
+// 若发送瞬间房间恰好空置退出（done 已关闭），立即返回 false，由 Hub.Join 重新获取/创建新房间重试
+func (r *Room) TryRegister(c *Client) bool {
+	select {
+	case r.register <- c:
+		return true
+	case <-r.done:
+		return false
+	}
+}
+
+// Unregister 请求房间注销客户端（select 监听 done，防止房间已退出时永久阻塞）
+func (r *Room) Unregister(c *Client) {
+	select {
+	case r.unregister <- c:
+	case <-r.done:
+	}
+}
+
+// Broadcast 向房间投递待广播弹幕（select 监听 done，防止向已关闭房间发送阻塞）
+func (r *Room) Broadcast(msg []byte) {
+	select {
+	case r.broadcast <- msg:
+	case <-r.done:
+	}
+}
+
+// OnlineCount 返回当前房间实时在线人数（原子读取，并发安全）
+func (r *Room) OnlineCount() int64 {
+	return r.online.Load()
+}
