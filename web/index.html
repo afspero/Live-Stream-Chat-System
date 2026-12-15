@@ -216,8 +216,8 @@
       <label>用户 <input id="userId" type="number" value="101" style="width:76px" /></label>
       <label>模式
         <select id="payloadMode">
-          <option value="text" selected>纯文本 (Day 1)</option>
-          <option value="json">JSON (Day 2+)</option>
+          <option value="text">纯文本 (Day 1)</option>
+          <option value="json" selected>JSON (Day 2+)</option>
         </select>
       </label>
       <button id="connectBtn" class="primary">连接</button>
@@ -261,8 +261,12 @@
     let txCount = 0;
     let rxCount = 0;
 
-    // 默认给每个标签页随机一个 userId，方便多标签测试
+    // 默认给每个标签页随机一个 userId，并根据当前页面端口自动填充 WS 地址（方便 :8080 / :8081 多节点测试）
     $("userId").value = Math.floor(100 + Math.random() * 900);
+    if (window.location.host) {
+      const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      $("wsUrl").value = `${wsProto}//${window.location.host}/ws`;
+    }
 
     function nowStr() {
       return new Date().toLocaleTimeString("zh-CN", { hour12: false, fractionalSecondDigits: 3 });

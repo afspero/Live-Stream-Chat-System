@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live-Stream-Chat-System 宏观分层架构图</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --card: #ffffff;
+      --secondary: #f1f5f9;
+      --border: #cbd5e1;
+      --card-border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --chart-1: #2563eb;
+      --chart-2: #dc2626;
+      --chart-3: #d97706;
+      --chart-4: #7c3aed;
+      --chart-5: #0891b2;
+      --chart-6: #16a34a;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --surface: #0f172a;
+        --card: #1e293b;
+        --secondary: #334155;
+        --border: #475569;
+        --card-border: #334155;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --chart-1: #60a5fa;
+        --chart-2: #f87171;
+        --chart-3: #fbbf24;
+        --chart-4: #a78bfa;
+        --chart-5: #22d3ee;
+        --chart-6: #4ade80;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 20px;
+      background: var(--bg);
+      color: var(--foreground);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .stage-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--chart-6) 15%, transparent);
+      color: var(--chart-6);
+      border: 1px solid color-mix(in srgb, var(--chart-6) 35%, transparent);
+    }
+    .subtitle {
+      font-size: 12px;
+      color: var(--muted-foreground);
+      margin-top: 4px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--card-border);
+      font-size: 12px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .flow-btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .flow-btn:hover { background: var(--secondary); }
+    .flow-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .hint { color: var(--muted-foreground); }
+    .svg-wrap { width: 100%; overflow-x: auto; }
+    svg {
+      width: 100%;
+      min-width: 820px;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+    .node-group {
+      cursor: pointer;
+      transition: opacity 0.2s ease;
+    }
+    .node-group:hover rect.node-box { stroke-width: 2.3; }
+    .flow-edge { transition: opacity 0.2s ease; }
+    .dimmed { opacity: 0.18; }
+    .edge-active {
+      stroke-dasharray: 6 4;
+      animation: flowDash 0.9s linear infinite;
+    }
+    @keyframes flowDash {
+      to { stroke-dashoffset: -20; }
+    }
+    .node-selected rect.node-box {
+      stroke-width: 2.6;
+      filter: drop-shadow(0 0 6px color-mix(in srgb, var(--primary) 45%, transparent));
+    }
+    .info-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 12px;
+      margin-top: 10px;
+      border-top: 1px solid var(--card-border);
+      font-size: 13px;
+    }
+    .info-main {
+      flex: 1;
+      min-width: 280px;
+      line-height: 1.5;
+    }
+    .info-title { font-weight: 700; color: var(--foreground); }
+    .info-sep { margin: 0 6px; color: var(--muted-foreground); }
+    .info-desc { color: var(--muted-foreground); }
+    .info-file {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--muted-foreground);
+      background: var(--secondary);
+      padding: 4px 10px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="title-row">
+          <h1>Live-Stream-Chat-System 宏观分层架构图（5 层全貌）</h1>
+          <span class="stage-badge">L1 ~ L4 已落地（Day 1 ~ 4C）· L5 规划中</span>
+        </div>
+        <div class="subtitle">从全局视角看清：用户/客户端、接入网关、Go 无状态集群、Redis 实时内存总线、Kafka + MySQL 持久落盘的层级关系</div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="btn-group">
+        <button data-flow="all" class="flow-btn active">全览 5 层架构</button>
+        <button data-flow="crossnode" class="flow-btn">① 跨节点实时弹幕（:8080 ↔ :8081）</button>
+        <button data-flow="guardhot" class="flow-btn">② 风控限流与热弹幕拉取</button>
+        <button data-flow="persist" class="flow-btn">③ 双路异步落盘（不经 Redis）</button>
+      </div>
+      <span class="hint">点击顶部按钮高亮宏观链路 · 点击任意层级或组件查看职责与扩容方式</span>
+    </div>
+
+    <div class="svg-wrap">
+      <svg id="macro-svg" viewBox="0 0 980 578" role="img" aria-label="Live-Stream-Chat-System 宏观分层架构图">
+        <defs>
+          <marker id="arrow-primary" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-1)" />
+          </marker>
+          <marker id="arrow-redis" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-2)" />
+          </marker>
+          <marker id="arrow-warn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-3)" />
+          </marker>
+          <marker id="arrow-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-4)" />
+          </marker>
+          <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-5)" />
+          </marker>
+          <marker id="arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-6)" />
+          </marker>
+        </defs>
+
+        <!-- ==================== L1：用户与客户端层 ==================== -->
+        <rect x="14" y="10" width="952" height="84" rx="12"
+              fill="color-mix(in srgb, var(--chart-1) 6%, transparent)"
+              stroke="color-mix(in srgb, var(--chart-1) 30%, transparent)" stroke-width="1.2" />
+        <text x="28" y="34" font-size="12" font-weight="700" fill="var(--chart-1)">L1 客户端层</text>
+        <text x="28" y="52" font-size="11" fill="var(--muted-foreground)">Browser / App</text>
+        <text x="28" y="70" font-size="10.5" fill="var(--chart-6)">✓ 已实现</text>
+
+        <g class="node-group" data-node="u1" data-flows="all crossnode guardhot persist">
+          <rect class="node-box" x="150" y="24" width="230" height="56" rx="9"
+                fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
+          <text x="265" y="47" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">用户张三（浏览器 A）</text>
+          <text x="265" y="67" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">房间 1001 · WS 长连接 + HTTP</text>
+        </g>
+
+        <g class="node-group" data-node="u2" data-flows="all crossnode guardhot">
+          <rect class="node-box" x="415" y="24" width="230" height="56" rx="9"
+                fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
+          <text x="530" y="47" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">用户李四（浏览器 B）</text>
+          <text x="530" y="67" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">房间 1001 · 连在另一台节点</text>
+        </g>
+
+        <g class="node-group" data-node="u3" data-flows="all">
+          <rect class="node-box" x="680" y="24" width="230" height="56" rx="9"
+                fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.4" />
+          <text x="795" y="47" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">用户王五（浏览器 C）</text>
+          <text x="795" y="67" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">房间 1002 · 完全隔离不串台</text>
+        </g>
+
+        <!-- ==================== L2：接入与负载均衡层 ==================== -->
+        <rect x="14" y="118" width="952" height="66" rx="12"
+              fill="color-mix(in srgb, var(--chart-5) 6%, transparent)"
+              stroke="color-mix(in srgb, var(--chart-5) 30%, transparent)" stroke-width="1.2" />
+        <text x="28" y="146" font-size="12" font-weight="700" fill="var(--chart-5)">L2 接入网关层</text>
+        <text x="28" y="164" font-size="11" fill="var(--muted-foreground)">Nginx / LB</text>
+
+        <g class="node-group" data-node="gateway" data-flows="all crossnode guardhot persist">
+          <rect class="node-box" x="150" y="130" width="760" height="42" rx="9"
+                fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.6" />
+          <text x="530" y="155" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">
+            统一接入网关：负载均衡分发 WebSocket (/ws) 与 HTTP (/api/history) · 本地开发直连 :8080 / :8081
+          </text>
+        </g>
+
+        <!-- ==================== L3：Go 弹幕服务集群层 ==================== -->
+        <rect x="14" y="212" width="952" height="106" rx="12"
+              fill="color-mix(in srgb, var(--chart-4) 6%, transparent)"
+              stroke="color-mix(in srgb, var(--chart-4) 30%, transparent)" stroke-width="1.2" />
+        <text x="28" y="242" font-size="12" font-weight="700" fill="var(--chart-4)">L3 服务集群层</text>
+        <text x="28" y="260" font-size="11" fill="var(--muted-foreground)">Go 无状态节点</text>
+        <text x="28" y="278" font-size="10.5" fill="var(--chart-6)">✓ Day 1 ~ 4C</text>
+        <text x="28" y="295" font-size="10.5" fill="var(--muted-foreground)">可水平加机器</text>
+
+        <g class="node-group" data-node="nodeA" data-flows="all crossnode guardhot persist">
+          <rect class="node-box" x="150" y="226" width="230" height="78" rx="9"
+                fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.7" />
+          <rect x="150" y="226" width="230" height="24" rx="9" fill="color-mix(in srgb, var(--chart-4) 14%, transparent)" />
+          <text x="265" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Go 弹幕节点 A（:8080）</text>
+          <text x="265" y="266" text-anchor="middle" font-size="11.5" fill="var(--foreground)">持有本机连接：1001(张三) · 1002(王五)</text>
+          <text x="265" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Per-Room 无锁广播 · 慢客背压 · 心跳</text>
+        </g>
+
+        <g class="node-group" data-node="nodeB" data-flows="all crossnode guardhot">
+          <rect class="node-box" x="415" y="226" width="230" height="78" rx="9"
+                fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.7" />
+          <rect x="415" y="226" width="230" height="24" rx="9" fill="color-mix(in srgb, var(--chart-4) 14%, transparent)" />
+          <text x="530" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Go 弹幕节点 B（:8081）</text>
+          <text x="530" y="266" text-anchor="middle" font-size="11.5" fill="var(--foreground)">持有本机连接：1001(李四)</text>
+          <text x="530" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">按需订阅 1001 频道 · 空房自动退订</text>
+        </g>
+
+        <g class="node-group" data-node="nodeN" data-flows="all crossnode">
+          <rect class="node-box" x="680" y="226" width="230" height="78" rx="9"
+                fill="color-mix(in srgb, var(--card) 75%, transparent)" stroke="var(--chart-4)" stroke-width="1.4" stroke-dasharray="5 3" />
+          <rect x="680" y="226" width="230" height="24" rx="9" fill="color-mix(in srgb, var(--secondary) 75%, transparent)" />
+          <text x="795" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Go 弹幕节点 N（水平扩容）</text>
+          <text x="795" y="266" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">接入层无状态 · 流量翻倍直接加节点</text>
+          <text x="795" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">每台节点扛 3~6 万长连接</text>
+        </g>
+
+        <!-- ==================== L4：Redis 实时内存与总线层 ==================== -->
+        <rect x="14" y="346" width="952" height="104" rx="12"
+              fill="color-mix(in srgb, var(--chart-2) 6%, transparent)"
+              stroke="color-mix(in srgb, var(--chart-2) 32%, transparent)" stroke-width="1.4" />
+        <text x="28" y="376" font-size="12" font-weight="700" fill="var(--chart-2)">L4 实时内存层</text>
+        <text x="28" y="394" font-size="11" fill="var(--muted-foreground)">Docker Redis 7</text>
+        <text x="28" y="412" font-size="10.5" fill="var(--chart-6)">✓ 4A + 4B + 4C</text>
+        <text x="28" y="429" font-size="10.5" fill="var(--muted-foreground)">全集群共享大脑</text>
+
+        <!-- Redis 统一外框 -->
+        <rect x="150" y="358" width="760" height="80" rx="10"
+              fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
+
+        <g class="node-group" data-node="redis_guard" data-flows="all guardhot">
+          <rect class="node-box" x="166" y="368" width="224" height="60" rx="8"
+                fill="color-mix(in srgb, var(--chart-3) 10%, transparent)" stroke="var(--chart-3)" stroke-width="1.4" />
+          <text x="278" y="391" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">风控限流（4B）</text>
+          <text x="278" y="411" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">ZSet + Lua 滑动窗口 (5条/3s)</text>
+        </g>
+
+        <g class="node-group" data-node="redis_pubsub" data-flows="all crossnode">
+          <rect class="node-box" x="418" y="368" width="224" height="60" rx="8"
+                fill="color-mix(in srgb, var(--chart-2) 10%, transparent)" stroke="var(--chart-2)" stroke-width="1.6" />
+          <text x="530" y="391" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">跨节点广播台（4C）</text>
+          <text x="530" y="411" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Pub/Sub · danmaku:pubsub:room:{id}</text>
+        </g>
+
+        <g class="node-group" data-node="redis_hot" data-flows="all guardhot">
+          <rect class="node-box" x="670" y="368" width="224" height="60" rx="8"
+                fill="color-mix(in srgb, var(--chart-5) 10%, transparent)" stroke="var(--chart-5)" stroke-width="1.4" />
+          <text x="782" y="391" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">热弹幕缓存（4A）</text>
+          <text x="782" y="411" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">List Pipeline · 最近 100 条热读</text>
+        </g>
+
+        <!-- ==================== L5：异步削峰与永久存储层 ==================== -->
+        <rect x="14" y="476" width="952" height="90" rx="12"
+              fill="color-mix(in srgb, var(--secondary) 45%, transparent)"
+              stroke="var(--border)" stroke-width="1.4" stroke-dasharray="6 4" />
+        <text x="28" y="505" font-size="12" font-weight="700" fill="var(--chart-3)">L5 持久落盘层</text>
+        <text x="28" y="523" font-size="11" fill="var(--muted-foreground)">全量永久归档</text>
+        <text x="28" y="542" font-size="10.5" fill="var(--chart-3)">⏳ Day 6 ~ 7</text>
+
+        <g class="node-group" data-node="kafka" data-flows="all persist">
+          <rect class="node-box" x="150" y="492" width="220" height="58" rx="9"
+                fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.5" stroke-dasharray="5 3" />
+          <text x="260" y="515" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Kafka 削峰队列</text>
+          <text x="260" y="535" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">danmaku_events · 按 room 分区</text>
+        </g>
+
+        <g class="node-group" data-node="consumer" data-flows="all persist">
+          <rect class="node-box" x="420" y="492" width="220" height="58" rx="9"
+                fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.5" stroke-dasharray="5 3" />
+          <text x="530" y="515" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">独立 Consumer 服务</text>
+          <text x="530" y="535" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">100 条 / 500ms 攒批 + 幂等去重</text>
+        </g>
+
+        <g class="node-group" data-node="mysql" data-flows="all persist">
+          <rect class="node-box" x="690" y="492" width="220" height="58" rx="9"
+                fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.5" stroke-dasharray="5 3" />
+          <text x="800" y="515" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">MySQL 8.0 永久账本</text>
+          <text x="800" y="535" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">danmaku_messages · 与 Redis 平行</text>
+        </g>
+
+        <!-- ==================== 层间连接箭头（零交叉对称布局） ==================== -->
+        <!-- L1 <-> L2 -->
+        <g class="flow-edge" data-flows="all crossnode guardhot persist">
+          <path d="M 265 82 L 265 128" fill="none" stroke="var(--chart-1)" stroke-width="1.8" marker-start="url(#arrow-primary)" marker-end="url(#arrow-primary)" />
+          <text x="275" y="109" font-size="10.5" fill="var(--muted-foreground)">WS / HTTP</text>
+        </g>
+        <g class="flow-edge" data-flows="all crossnode guardhot">
+          <path d="M 530 82 L 530 128" fill="none" stroke="var(--chart-1)" stroke-width="1.8" marker-start="url(#arrow-primary)" marker-end="url(#arrow-primary)" />
+          <text x="540" y="109" font-size="10.5" fill="var(--muted-foreground)">WS / HTTP</text>
+        </g>
+        <g class="flow-edge" data-flows="all">
+          <path d="M 795 82 L 795 128" fill="none" stroke="var(--chart-1)" stroke-width="1.6" marker-start="url(#arrow-primary)" marker-end="url(#arrow-primary)" />
+          <text x="805" y="109" font-size="10.5" fill="var(--muted-foreground)">WS / HTTP</text>
+        </g>
+
+        <!-- L2 <-> L3 -->
+        <g class="flow-edge" data-flows="all crossnode guardhot persist">
+          <path d="M 265 174 L 265 224" fill="none" stroke="var(--chart-5)" stroke-width="1.8" marker-start="url(#arrow-cyan)" marker-end="url(#arrow-cyan)" />
+          <text x="275" y="203" font-size="10.5" fill="var(--muted-foreground)">路由至 :8080</text>
+        </g>
+        <g class="flow-edge" data-flows="all crossnode guardhot">
+          <path d="M 530 174 L 530 224" fill="none" stroke="var(--chart-5)" stroke-width="1.8" marker-start="url(#arrow-cyan)" marker-end="url(#arrow-cyan)" />
+          <text x="540" y="203" font-size="10.5" fill="var(--muted-foreground)">路由至 :8081</text>
+        </g>
+        <g class="flow-edge" data-flows="all crossnode">
+          <path d="M 795 174 L 795 224" fill="none" stroke="var(--chart-5)" stroke-width="1.5" stroke-dasharray="4 3" marker-start="url(#arrow-cyan)" marker-end="url(#arrow-cyan)" />
+          <text x="805" y="203" font-size="10.5" fill="var(--muted-foreground)">扩容分流</text>
+        </g>
+
+        <!-- L3 <-> L4 (全部直连统一的 Redis 7 层，零交叉！) -->
+        <g class="flow-edge" data-flows="all crossnode guardhot">
+          <path d="M 265 306 L 265 356" fill="none" stroke="var(--chart-2)" stroke-width="1.8" marker-start="url(#arrow-redis)" marker-end="url(#arrow-redis)" />
+          <text x="275" y="335" font-size="10.5" fill="var(--muted-foreground)">限流 / 热缓存 / Pub-Sub</text>
+        </g>
+        <g class="flow-edge" data-flows="all crossnode guardhot">
+          <path d="M 530 306 L 530 356" fill="none" stroke="var(--chart-2)" stroke-width="1.8" marker-start="url(#arrow-redis)" marker-end="url(#arrow-redis)" />
+          <text x="540" y="335" font-size="10.5" fill="var(--muted-foreground)">Publish ↔ Subscribe</text>
+        </g>
+        <g class="flow-edge" data-flows="all crossnode">
+          <path d="M 795 306 L 795 356" fill="none" stroke="var(--chart-2)" stroke-width="1.5" stroke-dasharray="4 3" marker-start="url(#arrow-redis)" marker-end="url(#arrow-redis)" />
+          <text x="805" y="335" font-size="10.5" fill="var(--muted-foreground)">跨服实时同步</text>
+        </g>
+
+        <!-- L3 -> L5 左侧旁路直达 Kafka（明确标示：不经过 Redis，双路并行！） -->
+        <g class="flow-edge" data-flows="all persist">
+          <path d="M 150 265 L 122 265 L 122 521 L 148 521" fill="none" stroke="var(--chart-3)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-warn)" />
+          <text x="115" y="458" text-anchor="end" font-size="10.5" font-weight="600" fill="var(--chart-3)">异步投递</text>
+          <text x="115" y="472" text-anchor="end" font-size="10" fill="var(--muted-foreground)">(不经 Redis)</text>
+        </g>
+
+        <!-- L5 内部：Kafka -> Consumer -> MySQL -->
+        <g class="flow-edge" data-flows="all persist">
+          <path d="M 370 521 L 418 521" fill="none" stroke="var(--chart-3)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-warn)" />
+          <text x="394" y="514" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground)">拉取</text>
+        </g>
+        <g class="flow-edge" data-flows="all persist">
+          <path d="M 640 521 L 688 521" fill="none" stroke="var(--chart-1)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-primary)" />
+          <text x="664" y="514" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground)">批量写</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="info-bar">
+      <div class="info-main">
+        <span id="info-title" class="info-title">全览 5 层宏观架构</span>
+        <span class="info-sep">·</span>
+        <span id="info-desc" class="info-desc">客户端只连 Go 服务节点，多台 Go 节点靠 Redis 共享限流/热缓存/跨服广播，未来由 Go 另走 Kafka 异步落盘 MySQL（Redis 与 MySQL 平行双路、互不直连）。</span>
+      </div>
+      <span id="info-file" class="info-file">L1 客户端 → L2 网关 → L3 Go 集群 → L4 Redis / L5 Kafka+MySQL</span>
+    </div>
+  </div>
+
+  <script>
+    const flowMeta = {
+      all: {
+        title: "全览 5 层宏观架构",
+        desc: "客户端只连 Go 服务节点，多台 Go 节点靠 Redis 共享限流/热缓存/跨服广播，未来由 Go 另走 Kafka 异步落盘 MySQL（Redis 与 MySQL 平行双路、互不直连）。",
+        file: "L1 客户端 → L2 网关 → L3 Go 集群 → L4 Redis / L5 Kafka+MySQL"
+      },
+      crossnode: {
+        title: "① 跨节点实时弹幕链路（已实现 Day 4C）",
+        desc: "张三(:8080)发弹幕 → 节点 A Publish 到 Redis 频道 danmaku:pubsub:room:1001 → Redis 毫秒级推给所有订阅该房间的节点（A 与 B）→ 节点 A 推给张三、节点 B 推给李四(:8081)！",
+        file: "client.go → cache/pubsub.go → Redis Pub/Sub → room.go"
+      },
+      guardhot: {
+        title: "② 全集群共享限流与热弹幕读取（已实现 Day 4A & 4B）",
+        desc: "无论用户连到哪台 Go 节点，发弹幕先走 Redis ZSet+Lua 原子滑动窗口（3 秒 5 条）防刷屏，合规后 Pipeline 写入最近 100 条热弹幕；新观众进房直接 GET /api/history 毫秒级拉取。",
+        file: "guard/ratelimit.go · cache/history.go · main.go (/api/history)"
+      },
+      persist: {
+        title: "③ 双路异步削峰落盘架构（下一步 Day 6 ~ 7）",
+        desc: "Go 节点在走 Redis 实时链路的同时，另起异步分支把全量弹幕投进 Kafka（绝不经过 Redis 搬运），再由独立 Consumer 攒批幂等写入 MySQL，数据库宕机也不影响直播流畅飘屏。",
+        file: "规划中：internal/mq · cmd/consumer · internal/repo"
+      }
+    };
+
+    const nodeMeta = {
+      u1: {
+        title: "L1 · 用户张三（房间 1001 · 浏览器 A）",
+        desc: "通过 WebSocket 保持实时双向长连接收发弹幕，通过 HTTP 短连接按需请求 /api/history，绝不直接暴露或访问内网 Redis/MySQL。",
+        file: "web/index.html"
+      },
+      u2: {
+        title: "L1 · 用户李四（房间 1001 · 浏览器 B）",
+        desc: "与张三在同一个直播间 1001，但被路由到了另一台 Go 节点 B（:8081），依托 Redis Pub/Sub 依然能毫秒级收到张三发出的弹幕。",
+        file: "web/index.html (:8081)"
+      },
+      u3: {
+        title: "L1 · 用户王五（房间 1002 · 浏览器 C）",
+        desc: "处于 1002 房间，订阅的是独立频道 danmaku:pubsub:room:1002 与独立内存 Room，与 1001 房间完全隔离、互不串台。",
+        file: "internal/ws/room.go"
+      },
+      gateway: {
+        title: "L2 · 接入与负载均衡层（Nginx / LB）",
+        desc: "对外暴露统一域名与端口，负责 TLS 卸载、健康检查，并将海量 WebSocket 长连接与 HTTP 请求均匀分发给后端多台 Go 节点（本地测试时直接访问 :8080 / :8081）。",
+        file: "接入层（生产配 Nginx，本地直连 -addr）"
+      },
+      nodeA: {
+        title: "L3 · Go 弹幕节点 A（:8080）",
+        desc: "真正持有长连接的无状态计算节点：每条连接配 ReadPump/WritePump 双协程、每房独立无锁 Room.Run()、慢客户端非阻塞丢弃背压、心跳超时踢人。",
+        file: "cmd/server/main.go -addr :8080"
+      },
+      nodeB: {
+        title: "L3 · Go 弹幕节点 B（:8081）",
+        desc: "与节点 A 运行完全相同的 Go 程序，只在本地有 1001 房观众时按需订阅 Redis 1001 频道，最后一人离线后自动取消订阅防泄漏。",
+        file: "cmd/server/main.go -addr :8081"
+      },
+      nodeN: {
+        title: "L3 · 水平扩容节点 N",
+        desc: "因为所有连接共享状态（限流、热弹幕、跨服消息）都下沉到了 L4 Redis，线上在线人数翻倍时直接加 Go 节点即可线性扩容。",
+        file: "无状态水平扩展"
+      },
+      redis_guard: {
+        title: "L4 · Redis 风控限流（积木 4B）",
+        desc: "单用户 ZSet + Lua 原子滑动窗口（danmaku:ratelimit:{uid}，默认 3 秒最多 5 条），全集群共享计数，防止脚本跨节点绕过限流。",
+        file: "internal/guard/ratelimit.go"
+      },
+      redis_pubsub: {
+        title: "L4 · Redis 跨节点广播台（积木 4C）",
+        desc: "按房间拆频道（danmaku:pubsub:room:{rid}），每个节点每个活跃房间只需 1 个订阅连接（而非每观众 1 个），实现毫秒级跨服转发。",
+        file: "internal/cache/pubsub.go"
+      },
+      redis_hot: {
+        title: "L4 · Redis 热弹幕缓存（积木 4A）",
+        desc: "每个房间维护最近 100 条热弹幕 List（LPUSH+LTRIM+EXPIRE 合并 1 次 Pipeline RTT），扛住新观众集中进房的高并发历史查询。",
+        file: "internal/cache/history.go"
+      },
+      kafka: {
+        title: "L5 · Kafka 异步削峰队列（Day 6~7）",
+        desc: "与 Redis 平行双路运行：按 room_id 作为 Partition Key 异步吸收突发写入洪峰，磁盘顺序写防消息丢失，彻底保护下游 MySQL。",
+        file: "待实现：internal/mq"
+      },
+      consumer: {
+        title: "L5 · 独立 Kafka Consumer 落盘服务（Day 6~7）",
+        desc: "独立进程消费 Kafka，按 100 条或 500ms 攒批写入 MySQL，并依靠 msg_id 唯一索引实现至少一次消费下的幂等去重。",
+        file: "待实现：cmd/consumer/main.go"
+      },
+      mysql: {
+        title: "L5 · MySQL 8.0 永久存储（Day 6~7）",
+        desc: "保存直播间有史以来全部弹幕（danmaku_messages 表，建有 idx_room_created 联合索引），支撑回放、审计与缓存未命中回源。",
+        file: "待实现：internal/repo"
+      }
+    };
+
+    const buttons = document.querySelectorAll(".flow-btn");
+    const nodes = document.querySelectorAll(".node-group");
+    const edges = document.querySelectorAll(".flow-edge");
+    const infoTitle = document.getElementById("info-title");
+    const infoDesc = document.getElementById("info-desc");
+    const infoFile = document.getElementById("info-file");
+
+    function setInfo(meta) {
+      infoTitle.textContent = meta.title;
+      infoDesc.textContent = meta.desc;
+      infoFile.textContent = meta.file;
+    }
+
+    function applyFlow(flow) {
+      buttons.forEach(btn => btn.classList.toggle("active", btn.dataset.flow === flow));
+      nodes.forEach(n => {
+        n.classList.remove("node-selected");
+        const flows = n.dataset.flows.split(" ");
+        n.classList.toggle("dimmed", flow !== "all" && !flows.includes(flow));
+      });
+      edges.forEach(e => {
+        const flows = e.dataset.flows.split(" ");
+        const match = flow === "all" || flows.includes(flow);
+        e.classList.toggle("dimmed", !match);
+        const path = e.querySelector("path");
+        if (path) path.classList.toggle("edge-active", flow !== "all" && match);
+      });
+      setInfo(flowMeta[flow]);
+    }
+
+    buttons.forEach(btn => btn.addEventListener("click", () => applyFlow(btn.dataset.flow)));
+    nodes.forEach(n => {
+      n.addEventListener("click", () => {
+        nodes.forEach(x => x.classList.remove("node-selected"));
+        n.classList.add("node-selected");
+        const key = n.dataset.node;
+        if (nodeMeta[key]) setInfo(nodeMeta[key]);
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 492" width="980" height="492" role="img" aria-label="Live-Stream-Chat-System 当前系统架构图">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 524" width="980" height="524" role="img" aria-label="Live-Stream-Chat-System 微观流程架构图">
   <defs>
     <style>
       text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
@@ -23,36 +23,36 @@
     </marker>
   </defs>
 
-  <!-- 白色卡片底板（在 GitHub 浅色/深色模式下均清晰可读） -->
-  <rect x="0" y="0" width="980" height="492" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" />
+  <!-- 白色卡片底板 -->
+  <rect x="0" y="0" width="980" height="524" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" />
 
   <!-- 顶部标题栏 -->
-  <text x="20" y="30" font-size="16" font-weight="700" fill="#0f172a">Live-Stream-Chat-System 当前系统架构图</text>
-  <rect x="348" y="13" width="136" height="22" rx="11" fill="#dcfce7" stroke="#86efac" stroke-width="1" />
-  <text x="416" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="#15803d">已完成 Day 1 ~ Day 4B</text>
-  <text x="20" y="48" font-size="11.5" fill="#64748b">Go + Gin + Gorilla WebSocket + Per-Room 无锁事件循环 + 慢客户端背压 + Redis 热弹幕缓存 + Redis Lua 滑动窗口限流</text>
+  <text x="20" y="30" font-size="16" font-weight="700" fill="#0f172a">Live-Stream-Chat-System 微观流程架构图</text>
+  <rect x="348" y="13" width="234" height="22" rx="11" fill="#dcfce7" stroke="#86efac" stroke-width="1" />
+  <text x="465" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="#15803d">已完成 Day 1 ~ Day 4C (Redis 三件套)</text>
+  <text x="20" y="48" font-size="11.5" fill="#64748b">Go + Gin + Gorilla WS + Per-Room 无锁循环 + 背压隔离 + Redis 热缓存(4A) + Lua 限流(4B) + Pub/Sub 跨节点(4C)</text>
   <line x1="16" y1="58" x2="964" y2="58" stroke="#e2e8f0" stroke-width="1" />
 
   <g transform="translate(0, 56)">
     <!-- Go Server 外层虚线边界 -->
-    <rect x="192" y="12" width="574" height="412" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4" />
-    <text x="208" y="32" font-size="12" font-weight="600" fill="#64748b">Go 弹幕服务节点（cmd/server/main.go · Gin + Gorilla WS · -addr :8080 / -redis localhost:6379）</text>
+    <rect x="192" y="12" width="574" height="444" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4" />
+    <text x="208" y="32" font-size="12" font-weight="600" fill="#64748b">Go 弹幕服务节点 A（cmd/server/main.go · Gin + Gorilla WS · -addr :8080 · 支持多实例扩容）</text>
 
     <!-- 节点 1：浏览器调试台 -->
-    <rect x="14" y="48" width="136" height="358" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.6" />
+    <rect x="14" y="48" width="136" height="392" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.6" />
     <rect x="14" y="48" width="136" height="30" rx="10" fill="#eff6ff" />
     <text x="82" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">浏览器调试台</text>
     <text x="82" y="96" text-anchor="middle" font-size="11.5" fill="#64748b">web/index.html</text>
     <line x1="26" y1="110" x2="138" y2="110" stroke="#e2e8f0" stroke-width="1" />
-    <text x="82" y="140" text-anchor="middle" font-size="12" fill="#0f172a">WS 长连接 (/ws)</text>
-    <text x="82" y="170" text-anchor="middle" font-size="12" fill="#0f172a">JSON 上行弹幕</text>
-    <text x="82" y="200" text-anchor="middle" font-size="12" fill="#0f172a">实时飘屏 / 限流提示</text>
-    <text x="82" y="230" text-anchor="middle" font-size="12" fill="#0f172a">自动回复 Pong</text>
-    <text x="82" y="260" text-anchor="middle" font-size="12" fill="#64748b">连发 10 条按钮</text>
-    <line x1="26" y1="292" x2="138" y2="292" stroke="#e2e8f0" stroke-width="1" />
-    <text x="82" y="324" text-anchor="middle" font-size="12" fill="#0f172a">HTTP 拉历史</text>
-    <text x="82" y="348" text-anchor="middle" font-size="11.5" fill="#64748b">GET /api/history</text>
-    <text x="82" y="380" text-anchor="middle" font-size="11.5" fill="#64748b">GET / (页面入口)</text>
+    <text x="82" y="142" text-anchor="middle" font-size="12" fill="#0f172a">WS 长连接 (/ws)</text>
+    <text x="82" y="172" text-anchor="middle" font-size="12" fill="#0f172a">JSON 上行弹幕</text>
+    <text x="82" y="202" text-anchor="middle" font-size="12" fill="#0f172a">飘屏 / 限流提示</text>
+    <text x="82" y="232" text-anchor="middle" font-size="12" fill="#0f172a">自动适配端口</text>
+    <text x="82" y="262" text-anchor="middle" font-size="11.5" fill="#64748b">连发 10 条压测</text>
+    <line x1="26" y1="296" x2="138" y2="296" stroke="#e2e8f0" stroke-width="1" />
+    <text x="82" y="332" text-anchor="middle" font-size="12" fill="#0f172a">HTTP 拉历史</text>
+    <text x="82" y="358" text-anchor="middle" font-size="11.5" fill="#64748b">GET /api/history</text>
+    <text x="82" y="396" text-anchor="middle" font-size="11.5" fill="#64748b">GET / (调试台)</text>
 
     <!-- 节点 2：Gin /ws 升级入口 -->
     <rect x="208" y="48" width="154" height="64" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.5" />
@@ -60,20 +60,20 @@
     <text x="285" y="94" text-anchor="middle" font-size="11.5" fill="#64748b">校验 room/user · 101 升级</text>
 
     <!-- 节点 3：Client 双协程 -->
-    <rect x="208" y="136" width="154" height="152" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.6" />
+    <rect x="208" y="136" width="154" height="154" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.6" />
     <rect x="208" y="136" width="154" height="28" rx="9" fill="#eff6ff" />
     <text x="285" y="155" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Client 双协程代理</text>
     <text x="285" y="182" text-anchor="middle" font-size="12" fill="#0f172a">ReadPump 独占读</text>
-    <text x="285" y="201" text-anchor="middle" font-size="11.5" fill="#64748b">4KB 限帧 · 防伪造清洗</text>
+    <text x="285" y="201" text-anchor="middle" font-size="11.5" fill="#64748b">限流 → 热缓存 → Publish</text>
     <text x="285" y="224" text-anchor="middle" font-size="12" fill="#0f172a">WritePump 独占写</text>
     <text x="285" y="243" text-anchor="middle" font-size="11.5" fill="#64748b">54s Ping / sendNotice 单播</text>
-    <text x="285" y="268" text-anchor="middle" font-size="11.5" fill="#7c3aed">send 写队列(256) + dropped</text>
+    <text x="285" y="269" text-anchor="middle" font-size="11.5" fill="#7c3aed">send(256) + 失败降级本地</text>
 
     <!-- 节点 4：Gin /api/history -->
-    <rect x="208" y="324" width="154" height="82" rx="9" fill="#ffffff" stroke="#0891b2" stroke-width="1.5" />
-    <text x="285" y="352" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">GET /api/history</text>
-    <text x="285" y="374" text-anchor="middle" font-size="11.5" fill="#64748b">校验 room_id / limit</text>
-    <text x="285" y="393" text-anchor="middle" font-size="11.5" fill="#64748b">json.RawMessage 零重编</text>
+    <rect x="208" y="336" width="154" height="104" rx="9" fill="#ffffff" stroke="#0891b2" stroke-width="1.5" />
+    <text x="285" y="368" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">GET /api/history</text>
+    <text x="285" y="392" text-anchor="middle" font-size="11.5" fill="#64748b">校验 room_id / limit</text>
+    <text x="285" y="414" text-anchor="middle" font-size="11.5" fill="#64748b">json.RawMessage 零重编</text>
 
     <!-- 节点 5：Hub 多房间总管 -->
     <rect x="410" y="48" width="160" height="104" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.7" />
@@ -81,127 +81,146 @@
     <text x="490" y="67" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Hub 多房间总管</text>
     <text x="490" y="92" text-anchor="middle" font-size="12" fill="#0f172a">RWMutex Double-Check</text>
     <text x="490" y="114" text-anchor="middle" font-size="12" fill="#0f172a">Join 空房竞态重试</text>
-    <text x="490" y="136" text-anchor="middle" font-size="11.5" fill="#64748b">托管 Saver / RateLimiter</text>
+    <text x="490" y="136" text-anchor="middle" font-size="11" fill="#64748b">注入 Saver/Limiter/Bus</text>
 
     <!-- 节点 6：Room 无锁事件循环 -->
-    <rect x="410" y="176" width="160" height="112" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.7" />
+    <rect x="410" y="176" width="160" height="114" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.7" />
     <rect x="410" y="176" width="160" height="28" rx="9" fill="#f5f3ff" />
     <text x="490" y="195" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Room 无锁事件循环</text>
-    <text x="490" y="222" text-anchor="middle" font-size="12" fill="#0f172a">每房独立 Run() 协程</text>
-    <text x="490" y="244" text-anchor="middle" font-size="12" fill="#0f172a">select+default 慢客丢弃</text>
-    <text x="490" y="268" text-anchor="middle" font-size="11.5" fill="#64748b">唯一关 send · 空房 close(done)</text>
+    <text x="490" y="220" text-anchor="middle" font-size="12" fill="#0f172a">每房独立 Run() 协程</text>
+    <text x="490" y="241" text-anchor="middle" font-size="11.5" fill="#dc2626">建房订阅 · 空房 defer 退订</text>
+    <text x="490" y="262" text-anchor="middle" font-size="11.5" fill="#0f172a">select+default 慢客丢弃</text>
+    <text x="490" y="280" text-anchor="middle" font-size="10.5" fill="#64748b">唯一关 send · 空房 close(done)</text>
 
     <!-- 节点 7：Go 隐式接口解耦层 -->
-    <rect x="410" y="312" width="160" height="94" rx="9" fill="#ffffff" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="5 3" />
-    <text x="490" y="338" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Go 隐式接口解耦层</text>
-    <text x="490" y="360" text-anchor="middle" font-size="11.5" fill="#d97706">RateLimiter (Allow)</text>
-    <text x="490" y="379" text-anchor="middle" font-size="11.5" fill="#0891b2">HistorySaver / HistoryReader</text>
-    <text x="490" y="396" text-anchor="middle" font-size="10.5" fill="#64748b">ws 零依赖 go-redis · 易单测</text>
+    <rect x="410" y="318" width="160" height="122" rx="9" fill="#ffffff" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="5 3" />
+    <text x="490" y="344" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Go 隐式接口解耦层</text>
+    <text x="490" y="368" text-anchor="middle" font-size="11.5" fill="#d97706">RateLimiter (Allow)</text>
+    <text x="490" y="388" text-anchor="middle" font-size="11.5" fill="#0891b2">HistorySaver / Reader</text>
+    <text x="490" y="408" text-anchor="middle" font-size="11.5" fill="#dc2626">MessageBus (Pub/Sub)</text>
+    <text x="490" y="428" text-anchor="middle" font-size="10.5" fill="#64748b">ws 零依赖 go-redis · 7 单测</text>
 
     <!-- 节点 8：pprof 可观测 -->
-    <rect x="610" y="48" width="142" height="86" rx="9" fill="#ffffff" stroke="#16a34a" stroke-width="1.5" />
-    <rect x="610" y="48" width="142" height="26" rx="9" fill="#f0fdf4" />
-    <text x="681" y="66" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">pprof 可观测</text>
-    <text x="681" y="92" text-anchor="middle" font-size="11.5" fill="#0f172a">/debug/pprof/goroutine</text>
-    <text x="681" y="116" text-anchor="middle" font-size="11.5" fill="#16a34a">50 并发 3→3 零泄漏</text>
+    <rect x="610" y="48" width="142" height="78" rx="9" fill="#ffffff" stroke="#16a34a" stroke-width="1.5" />
+    <rect x="610" y="48" width="142" height="24" rx="9" fill="#f0fdf4" />
+    <text x="681" y="64" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">pprof 可观测</text>
+    <text x="681" y="89" text-anchor="middle" font-size="11" fill="#0f172a">/debug/pprof/goroutine</text>
+    <text x="681" y="111" text-anchor="middle" font-size="11" fill="#16a34a">50 并发 3→3 零泄漏</text>
 
-    <!-- 节点 9：Guard 限流风控层 (4B) -->
-    <rect x="610" y="154" width="142" height="102" rx="9" fill="#ffffff" stroke="#d97706" stroke-width="1.7" />
-    <rect x="610" y="154" width="142" height="26" rx="9" fill="#fffbeb" />
-    <text x="681" y="172" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Guard 限流层 (4B)</text>
-    <text x="681" y="197" text-anchor="middle" font-size="11.5" fill="#0f172a">Lua 滑动窗口 (5条/3s)</text>
-    <text x="681" y="217" text-anchor="middle" font-size="11" fill="#64748b">EVALSHA · seq 防覆盖</text>
-    <text x="681" y="238" text-anchor="middle" font-size="11" fill="#d97706">超频单播 · 异常 Fail-Open</text>
+    <!-- 节点 9：Guard 限流层 (4B) -->
+    <rect x="610" y="142" width="142" height="88" rx="9" fill="#ffffff" stroke="#d97706" stroke-width="1.7" />
+    <rect x="610" y="142" width="142" height="24" rx="9" fill="#fffbeb" />
+    <text x="681" y="158" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Guard 限流层 (4B)</text>
+    <text x="681" y="182" text-anchor="middle" font-size="11" fill="#0f172a">Lua 滑动窗口 (5条/3s)</text>
+    <text x="681" y="200" text-anchor="middle" font-size="10.5" fill="#64748b">EVALSHA · seq 防覆盖</text>
+    <text x="681" y="218" text-anchor="middle" font-size="10.5" fill="#d97706">超频单播 · Fail-Open</text>
 
-    <!-- 节点 10：Cache 缓存层 (4A) -->
-    <rect x="610" y="276" width="142" height="130" rx="9" fill="#ffffff" stroke="#dc2626" stroke-width="1.6" />
-    <rect x="610" y="276" width="142" height="26" rx="9" fill="#fef2f2" />
-    <text x="681" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Cache 缓存层 (4A)</text>
-    <text x="681" y="319" text-anchor="middle" font-size="11.5" fill="#0f172a">NewRedisClient Ping</text>
-    <text x="681" y="341" text-anchor="middle" font-size="11.5" fill="#0f172a">Save: Pipeline 1 RTT</text>
-    <text x="681" y="361" text-anchor="middle" font-size="11" fill="#64748b">LPUSH + LTRIM + EXPIRE</text>
-    <text x="681" y="386" text-anchor="middle" font-size="11.5" fill="#0f172a">Recent: LRange 正序反转</text>
+    <!-- 节点 10：Cache 热缓存层 (4A) -->
+    <rect x="610" y="246" width="142" height="90" rx="9" fill="#ffffff" stroke="#0891b2" stroke-width="1.6" />
+    <rect x="610" y="246" width="142" height="24" rx="9" fill="#ecfeff" />
+    <text x="681" y="262" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">热弹幕缓存 (4A)</text>
+    <text x="681" y="285" text-anchor="middle" font-size="11" fill="#0f172a">Save: Pipeline 1 RTT</text>
+    <text x="681" y="303" text-anchor="middle" font-size="10.5" fill="#64748b">LPUSH + LTRIM + EXPIRE</text>
+    <text x="681" y="323" text-anchor="middle" font-size="11" fill="#0f172a">Recent: LRange 正序</text>
 
-    <!-- 节点 11：待拼积木 -->
-    <rect x="810" y="48" width="156" height="86" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="5 3" />
-    <rect x="810" y="48" width="156" height="24" rx="10" fill="#f1f5f9" />
-    <text x="888" y="64" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">待拼积木 (下一步)</text>
-    <text x="888" y="88" text-anchor="middle" font-size="11" fill="#64748b">4C: Redis Pub/Sub 跨节点</text>
-    <text x="888" y="106" text-anchor="middle" font-size="11" fill="#64748b">Day6: Kafka + MySQL 落盘</text>
-    <text x="888" y="124" text-anchor="middle" font-size="11" fill="#64748b">Day8: 100ms 批量 + AC词</text>
+    <!-- 节点 11：PubSub 跨节点层 (4C) -->
+    <rect x="610" y="352" width="142" height="88" rx="9" fill="#ffffff" stroke="#dc2626" stroke-width="1.7" />
+    <rect x="610" y="352" width="142" height="24" rx="9" fill="#fef2f2" />
+    <text x="681" y="368" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">PubSub 总线 (4C)</text>
+    <text x="681" y="392" text-anchor="middle" font-size="11" fill="#0f172a">Publish / Subscribe</text>
+    <text x="681" y="410" text-anchor="middle" font-size="10.5" fill="#64748b">Receive 确认防首包漏</text>
+    <text x="681" y="428" text-anchor="middle" font-size="10.5" fill="#dc2626">ctx.Done 自动退订</text>
 
-    <!-- 节点 12：Docker Redis 7 -->
-    <rect x="810" y="154" width="156" height="252" rx="10" fill="#ffffff" stroke="#dc2626" stroke-width="1.8" />
-    <rect x="810" y="154" width="156" height="28" rx="10" fill="#fef2f2" />
-    <text x="888" y="173" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Docker Redis 7</text>
-    <text x="888" y="198" text-anchor="middle" font-size="11.5" fill="#16a34a">redis:7-alpine (healthy)</text>
-    <text x="888" y="217" text-anchor="middle" font-size="11.5" fill="#64748b">localhost:6379</text>
-    <line x1="822" y1="229" x2="954" y2="229" stroke="#e2e8f0" stroke-width="1" />
-    <text x="888" y="252" text-anchor="middle" font-size="12" font-weight="600" fill="#d97706">ZSet 滑动窗口限流</text>
-    <text x="888" y="271" text-anchor="middle" font-size="11" fill="#64748b">danmaku:ratelimit:{uid}</text>
-    <line x1="822" y1="286" x2="954" y2="286" stroke="#e2e8f0" stroke-width="1" />
-    <text x="888" y="309" text-anchor="middle" font-size="12" font-weight="600" fill="#dc2626">List 热弹幕缓存</text>
-    <text x="888" y="328" text-anchor="middle" font-size="11" fill="#64748b">danmaku:recent:{rid}</text>
-    <text x="888" y="348" text-anchor="middle" font-size="11" fill="#0f172a">最多 100 条 · 24h TTL</text>
-    <line x1="822" y1="362" x2="954" y2="362" stroke="#e2e8f0" stroke-width="1" />
-    <text x="888" y="386" text-anchor="middle" font-size="11" fill="#64748b">AOF 卷 · 256MB LRU</text>
+    <!-- 节点 12：其他 Go 弹幕节点 (:8081) -->
+    <rect x="810" y="48" width="156" height="78" rx="10" fill="#ffffff" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="5 3" />
+    <rect x="810" y="48" width="156" height="24" rx="10" fill="#fef2f2" />
+    <text x="888" y="64" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">其他 Go 节点 (:8081)</text>
+    <text x="888" y="88" text-anchor="middle" font-size="11" fill="#0f172a">订阅同房间频道实时互通</text>
+    <text x="888" y="109" text-anchor="middle" font-size="11" fill="#16a34a">✓ 4C 已支持双端口测试</text>
+
+    <!-- 节点 13：Docker Redis 7 -->
+    <rect x="810" y="142" width="156" height="214" rx="10" fill="#ffffff" stroke="#dc2626" stroke-width="1.8" />
+    <rect x="810" y="142" width="156" height="26" rx="10" fill="#fef2f2" />
+    <text x="888" y="159" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Docker Redis 7</text>
+    <text x="888" y="182" text-anchor="middle" font-size="11" fill="#16a34a">redis:7-alpine (healthy)</text>
+    <line x1="822" y1="193" x2="954" y2="193" stroke="#e2e8f0" stroke-width="1" />
+    <text x="888" y="213" text-anchor="middle" font-size="11.5" font-weight="600" fill="#d97706">4B · ZSet 滑动窗口</text>
+    <text x="888" y="229" text-anchor="middle" font-size="10.5" fill="#64748b">danmaku:ratelimit:{uid}</text>
+    <line x1="822" y1="241" x2="954" y2="241" stroke="#e2e8f0" stroke-width="1" />
+    <text x="888" y="261" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0891b2">4A · List 热弹幕</text>
+    <text x="888" y="277" text-anchor="middle" font-size="10.5" fill="#64748b">danmaku:recent:{rid}</text>
+    <line x1="822" y1="289" x2="954" y2="289" stroke="#e2e8f0" stroke-width="1" />
+    <text x="888" y="309" text-anchor="middle" font-size="11.5" font-weight="600" fill="#dc2626">4C · Pub/Sub 频道</text>
+    <text x="888" y="325" text-anchor="middle" font-size="10.5" fill="#64748b">danmaku:pubsub:room:{id}</text>
+    <text x="888" y="346" text-anchor="middle" font-size="10.5" fill="#64748b">AOF 卷 · 256MB LRU</text>
+
+    <!-- 节点 14：待拼积木 -->
+    <rect x="810" y="372" width="156" height="68" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="5 3" />
+    <text x="888" y="392" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">下一步待拼（Day 6~14）</text>
+    <text x="888" y="411" text-anchor="middle" font-size="10.5" fill="#64748b">Day6: Kafka + MySQL 落盘</text>
+    <text x="888" y="428" text-anchor="middle" font-size="10.5" fill="#64748b">Day8: 100ms批量 + AC + 压测</text>
 
     <!-- 连接箭头 -->
     <path d="M 150 78 L 206 78" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-primary)" />
-    <text x="178" y="71" text-anchor="middle" font-size="11.5" fill="#64748b">WS 握手</text>
+    <text x="178" y="71" text-anchor="middle" font-size="11" fill="#64748b">WS 握手</text>
 
     <path d="M 285 112 L 285 134" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-primary)" />
 
     <path d="M 362 80 L 408 80" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-primary)" />
-    <text x="385" y="73" text-anchor="middle" font-size="11.5" fill="#64748b">Join</text>
+    <text x="385" y="73" text-anchor="middle" font-size="11" fill="#64748b">Join</text>
 
     <path d="M 150 176 L 206 176" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-primary)" />
-    <text x="178" y="169" text-anchor="middle" font-size="11.5" fill="#64748b">上行弹幕</text>
+    <text x="178" y="169" text-anchor="middle" font-size="11" fill="#64748b">上行弹幕</text>
 
-    <path d="M 208 220 L 152 220" fill="none" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arrow-purple)" />
-    <text x="180" y="238" text-anchor="middle" font-size="11.5" fill="#64748b">推送/提示</text>
+    <path d="M 208 222 L 152 222" fill="none" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arrow-purple)" />
+    <text x="180" y="239" text-anchor="middle" font-size="11" fill="#64748b">推送/提示</text>
 
-    <path d="M 150 350 L 206 350" fill="none" stroke="#0891b2" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
-    <text x="178" y="343" text-anchor="middle" font-size="11.5" fill="#64748b">查历史</text>
+    <path d="M 150 370 L 206 370" fill="none" stroke="#0891b2" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
+    <text x="178" y="363" text-anchor="middle" font-size="11" fill="#64748b">查历史</text>
 
-    <path d="M 208 378 L 152 378" fill="none" stroke="#0891b2" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
-    <text x="180" y="395" text-anchor="middle" font-size="11.5" fill="#64748b">正序 JSON</text>
+    <path d="M 208 402 L 152 402" fill="none" stroke="#0891b2" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
+    <text x="180" y="419" text-anchor="middle" font-size="11" fill="#64748b">正序 JSON</text>
 
     <path d="M 462 152 L 462 174" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-primary)" />
-    <text x="454" y="167" text-anchor="end" font-size="11" fill="#64748b">创建/注册</text>
+    <text x="454" y="167" text-anchor="end" font-size="10.5" fill="#64748b">建房/注</text>
 
     <path d="M 518 176 L 518 154" fill="none" stroke="#16a34a" stroke-width="1.8" marker-end="url(#arrow-green)" />
-    <text x="526" y="167" text-anchor="start" font-size="11" fill="#64748b">空房回收</text>
+    <text x="526" y="167" text-anchor="start" font-size="10.5" fill="#64748b">空房回收</text>
 
     <path d="M 362 212 L 408 212" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-primary)" />
-    <text x="385" y="205" text-anchor="middle" font-size="11" fill="#64748b">广播/退房</text>
+    <text x="385" y="205" text-anchor="middle" font-size="10.5" fill="#64748b">广播/退房</text>
 
-    <path d="M 410 246 L 364 246" fill="none" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arrow-purple)" />
-    <text x="387" y="262" text-anchor="middle" font-size="11" fill="#64748b">c.send</text>
+    <path d="M 410 248 L 364 248" fill="none" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arrow-purple)" />
+    <text x="387" y="264" text-anchor="middle" font-size="10.5" fill="#64748b">c.send</text>
 
-    <path d="M 362 276 L 386 276 L 386 338 L 408 338" fill="none" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow-warn)" />
-    <text x="392" y="308" text-anchor="start" font-size="10.5" fill="#64748b">Allow/Save</text>
+    <path d="M 362 278 L 386 278 L 386 346 L 408 346" fill="none" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow-warn)" />
+    <text x="392" y="314" text-anchor="start" font-size="10" fill="#64748b">调用</text>
 
-    <path d="M 362 372 L 408 372" fill="none" stroke="#0891b2" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
-    <text x="385" y="388" text-anchor="middle" font-size="11" fill="#64748b">Recent</text>
+    <path d="M 490 318 L 490 292" fill="none" stroke="#dc2626" stroke-width="1.8" marker-start="url(#arrow-redis)" marker-end="url(#arrow-redis)" />
+    <text x="498" y="308" font-size="10" fill="#64748b">Sub 回调</text>
 
-    <path d="M 570 338 L 590 338 L 590 205 L 608 205" fill="none" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-warn)" />
+    <path d="M 362 388 L 408 388" fill="none" stroke="#0891b2" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
+    <text x="385" y="404" text-anchor="middle" font-size="10.5" fill="#64748b">Recent</text>
 
-    <path d="M 570 364 L 608 364" fill="none" stroke="#0891b2" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-cyan)" />
-    <text x="589" y="357" text-anchor="middle" font-size="10.5" fill="#64748b">实现</text>
+    <path d="M 570 342 L 586 342 L 586 186 L 608 186" fill="none" stroke="#d97706" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#arrow-warn)" />
+    <path d="M 570 374 L 594 374 L 594 292 L 608 292" fill="none" stroke="#0891b2" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#arrow-cyan)" />
+    <path d="M 570 404 L 608 404" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="4 3" marker-start="url(#arrow-redis)" marker-end="url(#arrow-redis)" />
 
-    <path d="M 570 92 L 608 92" fill="none" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow-green)" />
-    <text x="589" y="85" text-anchor="middle" font-size="10.5" fill="#64748b">观测</text>
+    <path d="M 570 88 L 608 88" fill="none" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow-green)" />
+    <text x="589" y="81" text-anchor="middle" font-size="10" fill="#64748b">观测</text>
 
-    <path d="M 752 205 L 808 205" fill="none" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow-warn)" />
-    <text x="780" y="198" text-anchor="middle" font-size="11" fill="#64748b">Lua 原子</text>
+    <path d="M 752 186 L 808 186" fill="none" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow-warn)" />
+    <text x="780" y="179" text-anchor="middle" font-size="10.5" fill="#64748b">Lua 原子</text>
 
-    <path d="M 752 320 L 808 320" fill="none" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrow-redis)" />
-    <text x="780" y="313" text-anchor="middle" font-size="11" fill="#64748b">Pipeline</text>
+    <path d="M 752 276 L 808 276" fill="none" stroke="#0891b2" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
+    <text x="780" y="269" text-anchor="middle" font-size="10.5" fill="#64748b">Pipeline</text>
 
-    <path d="M 810 368 L 754 368" fill="none" stroke="#0891b2" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
-    <text x="782" y="385" text-anchor="middle" font-size="11" fill="#64748b">LRange</text>
+    <path d="M 810 306 L 754 306" fill="none" stroke="#0891b2" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
+    <text x="782" y="321" text-anchor="middle" font-size="10.5" fill="#64748b">LRange</text>
 
-    <path d="M 888 134 L 888 152" fill="none" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrow-warn)" />
+    <path d="M 752 396 L 782 396 L 782 336 L 808 336" fill="none" stroke="#dc2626" stroke-width="1.8" marker-start="url(#arrow-redis)" marker-end="url(#arrow-redis)" />
+    <text x="782" y="411" text-anchor="middle" font-size="10.5" fill="#64748b">Pub/Sub</text>
+
+    <path d="M 888 142 L 888 128" fill="none" stroke="#dc2626" stroke-width="1.8" marker-start="url(#arrow-redis)" marker-end="url(#arrow-redis)" />
   </g>
 </svg>

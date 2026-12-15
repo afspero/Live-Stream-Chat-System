@@ -438,3 +438,110 @@ func TestRateLimitBlocksBurstAndNotifiesSenderOnly(t *testing.T) {
 		t.Fatalf("expected 3 messages in history, got %d", len(hist))
 	}
 }
+
+// memoryMessageBus 供单测模拟 Redis Pub/Sub，验证多节点跨实例广播与退订防泄漏
+type memoryMessageBus struct {
+	mu     sync.RWMutex
+	nextID int
+	subs   map[int64]map[int]func([]byte)
+}
+
+func newMemoryMessageBus() *memoryMessageBus {
+	return &memoryMessageBus{subs: make(map[int64]map[int]func([]byte))}
+}
+
+func (b *memoryMessageBus) Publish(_ context.Context, roomID int64, payload []byte) error {
+	b.mu.RLock()
+	cbs := make([]func([]byte), 0, len(b.subs[roomID]))
+	for _, cb := range b.subs[roomID] {
+		cbs = append(cbs, cb)
+	}
+	b.mu.RUnlock()
+
+	cp := append([]byte(nil), payload...)
+	for _, cb := range cbs {
+		cb(cp)
+	}
+	return nil
+}
+
+func (b *memoryMessageBus) Subscribe(ctx context.Context, roomID int64, onMsg func([]byte)) error {
+	b.mu.Lock()
+	b.nextID++
+	id := b.nextID
+	if b.subs[roomID] == nil {
+		b.subs[roomID] = make(map[int]func([]byte))
+	}
+	b.subs[roomID][id] = onMsg
+	b.mu.Unlock()
+
+	go func() {
+		<-ctx.Done()
+		b.mu.Lock()
+		delete(b.subs[roomID], id)
+		if len(b.subs[roomID]) == 0 {
+			delete(b.subs, roomID)
+		}
+		b.mu.Unlock()
+	}()
+	return nil
+}
+
+func (b *memoryMessageBus) SubCount(roomID int64) int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.subs[roomID])
+}
+
+func TestCrossNodePubSubBroadcastAndUnsubscribe(t *testing.T) {
+	bus := newMemoryMessageBus()
+
+	// 模拟两个独立的 Go 弹幕节点（类似 :8080 和 :8081）共用同一套 Redis Pub/Sub
+	hubA := ws.NewHub()
+	hubA.SetMessageBus(bus)
+	nodeA := httptest.NewServer(setupRouter(hubA, nil))
+	defer nodeA.Close()
+
+	hubB := ws.NewHub()
+	hubB.SetMessageBus(bus)
+	nodeB := httptest.NewServer(setupRouter(hubB, nil))
+	defer nodeB.Close()
+
+	clientA := dialWS(t, nodeA.URL, 7001, 701)
+	defer clientA.Close()
+	clientB := dialWS(t, nodeB.URL, 7001, 702)
+	defer clientB.Close()
+
+	waitUntil(t, 2*time.Second, func() bool {
+		return hubA.OnlineCount(7001) == 1 && hubB.OnlineCount(7001) == 1 && bus.SubCount(7001) == 2
+	}, "both nodes joined and subscribed to room 7001")
+
+	// A 在节点 A 发弹幕，节点 A 的 A 和节点 B 的 B 均应各收到且只收到 1 次
+	if err := clientA.WriteMessage(websocket.TextMessage, []byte(`{"content":"cross-node hello","color":"#38bdf8"}`)); err != nil {
+		t.Fatalf("clientA write failed: %v", err)
+	}
+	for name, conn := range map[string]*websocket.Conn{"A(nodeA)": clientA, "B(nodeB)": clientB} {
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_, raw, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("%s failed to read cross-node msg: %v", name, err)
+		}
+		var got ws.Message
+		_ = json.Unmarshal(raw, &got)
+		if got.Content != "cross-node hello" || got.RoomID != 7001 || got.UserID != 701 {
+			t.Fatalf("%s unexpected msg: %+v", name, got)
+		}
+		// 确认不会重复收到第二次
+		_ = conn.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+		if _, dup, err := conn.ReadMessage(); err == nil {
+			t.Fatalf("%s unexpectedly received duplicate msg: %s", name, dup)
+		}
+	}
+
+	// 断开两边客户端，验证两节点空房间回收且 Pub/Sub 订阅数归零（零泄漏）
+	_ = clientA.Close()
+	_ = clientB.Close()
+	waitUntil(t, 2*time.Second, func() bool {
+		return hubA.RoomCount() == 0 && hubB.RoomCount() == 0 && bus.SubCount(7001) == 0
+	}, "rooms reclaimed and pubsub unsubscribed on both nodes")
+}

@@ -151,6 +151,7 @@ func main() {
 	store := cache.NewHistoryStore(rdb, 100)
 	hub.SetHistorySaver(store)
 	hub.SetRateLimiter(guard.NewRateLimiter(rdb, 5, 3*time.Second))
+	hub.SetMessageBus(cache.NewPubSub(rdb))
 
 	router := setupRouter(hub, store)
 	if err := router.Run(*addr); err != nil {

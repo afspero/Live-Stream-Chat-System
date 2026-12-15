@@ -12,6 +12,7 @@ type Hub struct {
 	rooms        map[int64]*Room // 活跃房间表
 	HistorySaver HistorySaver
 	RateLimiter  RateLimiter
+	MessageBus   MessageBus
 }
 
 type HistorySaver interface {
@@ -20,6 +21,11 @@ type HistorySaver interface {
 
 type RateLimiter interface {
 	Allow(ctx context.Context, userID int64) (bool, error)
+}
+
+type MessageBus interface {
+	Publish(ctx context.Context, roomID int64, payload []byte) error
+	Subscribe(ctx context.Context, roomID int64, onMsg func([]byte)) error
 }
 
 // NewHub 创建全局房间管理器
@@ -47,7 +53,7 @@ func (h *Hub) GetOrCreateRoom(roomID int64) *Room {
 	}
 
 	// 3. 确实不存在（或旧房间刚空置关闭）：创建新房间并存入 map，释放锁后再启动协程减少持锁时间
-	room := NewRoom(roomID, h.removeRoom)
+	room := NewRoom(roomID, h.MessageBus, h.removeRoom)
 	h.rooms[roomID] = room
 	h.mu.Unlock()
 
@@ -61,6 +67,7 @@ func (h *Hub) GetOrCreateRoom(roomID int64) *Room {
 func (h *Hub) Join(roomID int64, c *Client) *Room {
 	c.HistorySaver = h.GetHistorySaver()
 	c.RateLimiter = h.GetRateLimiter()
+	c.MessageBus = h.GetMessageBus()
 	for {
 		room := h.GetOrCreateRoom(roomID)
 		c.Room = room
@@ -103,6 +110,18 @@ func (h *Hub) GetRateLimiter() RateLimiter {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.RateLimiter
+}
+
+func (h *Hub) SetMessageBus(bus MessageBus) {
+	h.mu.Lock()
+	h.MessageBus = bus
+	h.mu.Unlock()
+}
+
+func (h *Hub) GetMessageBus() MessageBus {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.MessageBus
 }
 
 // RoomCount 返回当前活跃房间总数（用于监控与测试验证空房间回收）

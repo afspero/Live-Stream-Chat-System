@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"context"
 	"log"
 	"sync/atomic"
 )
@@ -20,11 +21,12 @@ type Room struct {
 
 	online  atomic.Int64       // 当前房间在线人数（供外部/监控无锁并发安全读取）
 	done    chan struct{}      // 房间无人回收退出时 close，通知外部停止阻塞等待该房间
+	bus     MessageBus         // 可选跨节点消息总线（Redis Pub/Sub）
 	onEmpty func(int64, *Room) // 房间空置退出时的回调函数，用于通知 Hub 删除 map 索引
 }
 
 // NewRoom 创建一个新的直播间实例（调用方需自行启动 go room.Run()）
-func NewRoom(id int64, onEmpty func(int64, *Room)) *Room {
+func NewRoom(id int64, bus MessageBus, onEmpty func(int64, *Room)) *Room {
 	return &Room{
 		id:         id,
 		clients:    make(map[*Client]struct{}),
@@ -32,6 +34,7 @@ func NewRoom(id int64, onEmpty func(int64, *Room)) *Room {
 		unregister: make(chan *Client),
 		broadcast:  make(chan []byte, defaultBroadcastBufSize),
 		done:       make(chan struct{}),
+		bus:        bus,
 		onEmpty:    onEmpty,
 	}
 }
@@ -48,6 +51,15 @@ func (r *Room) isClosed() bool {
 
 // Run 独占当前房间的事件循环：串行处理进房、退房、广播三个事件
 func (r *Room) Run() {
+	// 若接入了跨节点总线，在进入 select 接收第一个客户端前先完成订阅；空房退出时 defer 自动退订防泄漏
+	if r.bus != nil {
+		subCtx, cancelSub := context.WithCancel(context.Background())
+		defer cancelSub()
+		if err := r.bus.Subscribe(subCtx, r.id, r.Broadcast); err != nil {
+			log.Printf("room %d subscribe error: %v", r.id, err)
+		}
+	}
+
 	for {
 		select {
 		case client := <-r.register:

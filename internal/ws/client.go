@@ -37,6 +37,7 @@ type Client struct {
 	send         chan []byte
 	HistorySaver HistorySaver
 	RateLimiter  RateLimiter
+	MessageBus   MessageBus
 
 	// dropped 统计因写队列满被背压丢弃的弹幕数；使用原子变量避免加锁，退出时再汇总打日志
 	dropped atomic.Uint64
@@ -192,6 +193,15 @@ func (c *Client) handleMessage(rawMsg []byte) {
 			log.Printf("消息存储失败 %v", err)
 		}
 		cancel()
+	}
+	if c.MessageBus != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		err := c.MessageBus.Publish(ctx, c.RoomID, payload)
+		cancel()
+		if err == nil {
+			return // 发布成功后由本节点订阅回调触发本地 Broadcast，避免重复推送两次
+		}
+		log.Printf("room %d user %d publish error (fallback local): %v", c.RoomID, c.UserID, err)
 	}
 	c.Room.Broadcast(payload)
 }
