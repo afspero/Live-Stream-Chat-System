@@ -1,0 +1,38 @@
+# Docker Compose V2 无需写顶级 version 字段
+# services 下定义需要一键启停的所有服务（Day 6~7 会在这里继续追加 mysql 和 kafka）
+services:
+  # 服务名：在同一个 compose 网络内，其他容器可以直接用 "redis:6379" 访问它
+  redis:
+    # 使用的官方镜像：Redis 7 的 Alpine 轻量版（体积小、启动快）
+    image: redis:7-alpine
+    # 固定容器名，方便后续执行 `docker exec -it live-house-redis redis-cli` 等命令
+    container_name: live-house-redis
+    # 端口映射：格式为 "宿主机端口:容器内部端口"
+    # 这样本机 Go 程序访问 localhost:6379 就会转发到容器里的 6379 端口
+    ports:
+      - "6379:6379"
+    # 覆盖镜像默认启动命令，自定义 Redis 启动参数
+    command:
+      - redis-server             # 启动 Redis 服务端进程
+      - --appendonly             # 开启 AOF 持久化（把每次写命令追加记到日志文件，重启不丢数据）
+      - "yes"                    # YAML 中 yes 会被当成布尔值，加引号确保作为字符串参数传给 Redis
+      - --maxmemory              # 限制 Redis 最大可用内存，防止压测时把宿主机内存撑爆
+      - 256mb
+      - --maxmemory-policy       # 内存达到上限后的淘汰策略
+      - allkeys-lru              # LRU：优先淘汰“最近最少使用”的 key，适合缓存场景
+    # 数据卷挂载：格式为 "命名卷:容器内路径"
+    # Redis 默认把 AOF/RDB 数据存在容器内 /data，挂载到外部命名卷后，删除重建容器数据也不会丢失
+    volumes:
+      - redis_data:/data
+    # 健康检查：让 Docker 定期确认 Redis 是否真正能响应请求（而不只是进程启动了）
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"] # 探活命令：返回 PONG 代表健康
+      interval: 5s                       # 每隔 5 秒检查一次
+      timeout: 3s                        # 单次检查超过 3 秒无响应判定为超时失败
+      retries: 5                         # 连续失败 5 次则标记容器为 unhealthy
+    # 重启策略：容器意外崩溃或重启 Docker 时自动拉起；但手动执行 docker compose stop/down 后不会自动重启
+    restart: unless-stopped
+
+# 声明顶层命名卷，由 Docker 自动管理宿主机上的实际存储位置
+volumes:
+  redis_data:

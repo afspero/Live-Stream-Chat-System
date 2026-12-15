@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -49,7 +50,7 @@ func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, msg string
 
 func TestRoomBroadcastAndIsolation(t *testing.T) {
 	hub := ws.NewHub()
-	srv := httptest.NewServer(setupRouter(hub))
+	srv := httptest.NewServer(setupRouter(hub, nil))
 	defer srv.Close()
 
 	clientA := dialWS(t, srv.URL, 1001, 101)
@@ -101,7 +102,7 @@ func TestRoomBroadcastAndIsolation(t *testing.T) {
 
 func TestSlowClientBackpressure(t *testing.T) {
 	hub := ws.NewHub()
-	srv := httptest.NewServer(setupRouter(hub))
+	srv := httptest.NewServer(setupRouter(hub, nil))
 	defer srv.Close()
 
 	// slowConn 连入后完全不调用 ReadMessage，模拟网络卡死/慢消费客户端
@@ -151,7 +152,7 @@ func TestSlowClientBackpressure(t *testing.T) {
 
 func TestConcurrentConnectDisconnectNoGoroutineLeak(t *testing.T) {
 	hub := ws.NewHub()
-	srv := httptest.NewServer(setupRouter(hub))
+	srv := httptest.NewServer(setupRouter(hub, nil))
 	defer srv.Close()
 
 	// 先热身一次并稳定基线 Goroutine 数
@@ -256,4 +257,184 @@ func TestHeartbeatTimeoutDisconnectsDeadClient(t *testing.T) {
 	}
 
 	waitUntil(t, 2*time.Second, func() bool { return hub.RoomCount() == 0 }, "room 4001 cleaned after heartbeat kick")
+}
+
+// memoryHistoryStore 供单测使用的内存版热弹幕存储，模拟 Redis List 的 LPUSH + LTRIM + 正序读取行为
+type memoryHistoryStore struct {
+	mu      sync.Mutex
+	maxSize int
+	data    map[int64][][]byte
+}
+
+func newMemoryHistoryStore(maxSize int) *memoryHistoryStore {
+	return &memoryHistoryStore{
+		maxSize: maxSize,
+		data:    make(map[int64][][]byte),
+	}
+}
+
+func (m *memoryHistoryStore) Save(_ context.Context, roomID int64, payload []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := append([]byte(nil), payload...)
+	list := append([][]byte{cp}, m.data[roomID]...)
+	if len(list) > m.maxSize {
+		list = list[:m.maxSize]
+	}
+	m.data[roomID] = list
+	return nil
+}
+
+func (m *memoryHistoryStore) Recent(_ context.Context, roomID int64, limit int64) ([][]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list := m.data[roomID]
+	n := len(list)
+	if int(limit) < n {
+		n = int(limit)
+	}
+	res := make([][]byte, n)
+	for i := 0; i < n; i++ {
+		res[n-1-i] = list[i]
+	}
+	return res, nil
+}
+
+func TestHistorySaveAndFetchAPI(t *testing.T) {
+	hub := ws.NewHub()
+	store := newMemoryHistoryStore(3)
+	hub.SetHistorySaver(store)
+
+	srv := httptest.NewServer(setupRouter(hub, store))
+	defer srv.Close()
+
+	conn := dialWS(t, srv.URL, 5001, 501)
+	defer conn.Close()
+
+	waitUntil(t, 2*time.Second, func() bool { return hub.OnlineCount(5001) == 1 }, "client joined 5001")
+
+	// 连发 4 条弹幕，store 上限为 3，应保留最后 3 条且按时间正序返回
+	for i := 1; i <= 4; i++ {
+		payload := fmt.Sprintf(`{"content":"danmaku-%d","color":"#ffffff"}`, i)
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(payload)); err != nil {
+			t.Fatalf("write msg %d failed: %v", i, err)
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, _, err := conn.ReadMessage(); err != nil {
+			t.Fatalf("read echo %d failed: %v", i, err)
+		}
+	}
+
+	resp, err := http.Get(fmt.Sprintf("%s/api/history?room_id=5001&limit=10", srv.URL))
+	if err != nil {
+		t.Fatalf("GET /api/history failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+
+	var body struct {
+		RoomID   int64        `json:"room_id"`
+		Count    int          `json:"count"`
+		Messages []ws.Message `json:"messages"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode history response failed: %v", err)
+	}
+	if body.RoomID != 5001 || body.Count != 3 || len(body.Messages) != 3 {
+		t.Fatalf("unexpected history response: %+v", body)
+	}
+	want := []string{"danmaku-2", "danmaku-3", "danmaku-4"}
+	for i, w := range want {
+		if body.Messages[i].Content != w {
+			t.Fatalf("msg[%d] expected %q, got %q", i, w, body.Messages[i].Content)
+		}
+	}
+}
+
+// memoryRateLimiter 供单测使用的内存限流器：每个用户最多放行 limit 条
+type memoryRateLimiter struct {
+	mu     sync.Mutex
+	limit  int
+	counts map[int64]int
+}
+
+func (m *memoryRateLimiter) Allow(_ context.Context, userID int64) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.counts[userID] >= m.limit {
+		return false, nil
+	}
+	m.counts[userID]++
+	return true, nil
+}
+
+func TestRateLimitBlocksBurstAndNotifiesSenderOnly(t *testing.T) {
+	hub := ws.NewHub()
+	store := newMemoryHistoryStore(10)
+	hub.SetHistorySaver(store)
+	hub.SetRateLimiter(&memoryRateLimiter{limit: 3, counts: make(map[int64]int)})
+
+	srv := httptest.NewServer(setupRouter(hub, store))
+	defer srv.Close()
+
+	clientA := dialWS(t, srv.URL, 6001, 601)
+	defer clientA.Close()
+	clientB := dialWS(t, srv.URL, 6001, 602)
+	defer clientB.Close()
+
+	waitUntil(t, 2*time.Second, func() bool { return hub.OnlineCount(6001) == 2 }, "2 clients in room 6001")
+
+	// A 连发 5 条，限额 3 条：前 3 条全房收到并入历史，后 2 条仅 A 收到限流提示
+	for i := 1; i <= 5; i++ {
+		payload := fmt.Sprintf(`{"content":"burst-%d","color":"#ffffff"}`, i)
+		if err := clientA.WriteMessage(websocket.TextMessage, []byte(payload)); err != nil {
+			t.Fatalf("write %d failed: %v", i, err)
+		}
+	}
+
+	// A 应收到 3 条正常弹幕 + 2 条限流提示（限流提示直接写 c.send，可能早于 Room.Run 异步投递到达，故按类别统计）
+	normalCount, noticeCount := 0, 0
+	for i := 0; i < 5; i++ {
+		_ = clientA.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_, raw, err := clientA.ReadMessage()
+		if err != nil {
+			t.Fatalf("clientA read %d failed: %v", i, err)
+		}
+		var m ws.Message
+		_ = json.Unmarshal(raw, &m)
+		if m.UserID == 0 {
+			noticeCount++
+		} else {
+			normalCount++
+		}
+	}
+	if normalCount != 3 || noticeCount != 2 {
+		t.Fatalf("expected 3 normal msgs + 2 rate-limit notices for clientA, got normal=%d notice=%d", normalCount, noticeCount)
+	}
+
+	// B 只应收到前 3 条正常弹幕，绝不收到限流提示或超频弹幕
+	for i := 1; i <= 3; i++ {
+		_ = clientB.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_, raw, err := clientB.ReadMessage()
+		if err != nil {
+			t.Fatalf("clientB read %d failed: %v", i, err)
+		}
+		var m ws.Message
+		_ = json.Unmarshal(raw, &m)
+		if m.Content != fmt.Sprintf("burst-%d", i) {
+			t.Fatalf("clientB msg %d expected burst-%d, got %q", i, i, m.Content)
+		}
+	}
+	_ = clientB.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, extra, err := clientB.ReadMessage(); err == nil {
+		t.Fatalf("clientB unexpectedly received extra message: %s", extra)
+	}
+
+	// 历史缓存也应只存了放行的 3 条
+	hist, _ := store.Recent(context.Background(), 6001, 10)
+	if len(hist) != 3 {
+		t.Fatalf("expected 3 messages in history, got %d", len(hist))
+	}
 }

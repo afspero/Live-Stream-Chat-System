@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"strings"
@@ -33,7 +34,9 @@ type Client struct {
 	//   - 写入方：仅 Room.Run() 广播时通过非阻塞 select 投递
 	//   - 读取方：仅 Client.WritePump() 顺序取出写入网络
 	//   - 关闭权：唯一收口在 Room.Run() 的 unregister 分支，杜绝 send on closed channel panic
-	send chan []byte
+	send         chan []byte
+	HistorySaver HistorySaver
+	RateLimiter  RateLimiter
 
 	// dropped 统计因写队列满被背压丢弃的弹幕数；使用原子变量避免加锁，退出时再汇总打日志
 	dropped atomic.Uint64
@@ -160,6 +163,19 @@ func (c *Client) handleMessage(rawMsg []byte) {
 		return
 	}
 
+	// 发言限流检查（Redis 异常时放行降级；超频仅提示发送者本人，不存历史、不广播全房）
+	if c.RateLimiter != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		allowed, err := c.RateLimiter.Allow(ctx, c.UserID)
+		cancel()
+		if err != nil {
+			log.Printf("room %d user %d rate limit error: %v", c.RoomID, c.UserID, err)
+		} else if !allowed {
+			c.sendNotice("发言太快，请稍后再试")
+			return
+		}
+	}
+
 	// 强制覆盖 RoomID / UserID 防伪造，并由服务端统一打权威时间戳
 	msg.RoomID = c.RoomID
 	msg.UserID = c.UserID
@@ -170,5 +186,30 @@ func (c *Client) handleMessage(rawMsg []byte) {
 		log.Printf("room %d user %d marshal error: %v", c.RoomID, c.UserID, err)
 		return
 	}
+	if c.HistorySaver != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		if err := c.HistorySaver.Save(ctx, c.RoomID, payload); err != nil {
+			log.Printf("消息存储失败 %v", err)
+		}
+		cancel()
+	}
 	c.Room.Broadcast(payload)
+}
+
+// sendNotice 仅向当前客户端单播一条系统提示（非阻塞，不干扰同房其他观众）
+func (c *Client) sendNotice(text string) {
+	payload, err := json.Marshal(Message{
+		RoomID:    c.RoomID,
+		UserID:    0,
+		Content:   text,
+		Color:     "#f59e0b",
+		CreatedAt: time.Now().UnixMilli(),
+	})
+	if err != nil {
+		return
+	}
+	select {
+	case c.send <- payload:
+	default:
+	}
 }

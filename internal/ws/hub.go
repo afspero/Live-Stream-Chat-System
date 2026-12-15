@@ -1,12 +1,25 @@
 package ws
 
-import "sync"
+import (
+	"context"
+	"sync"
+)
 
 // Hub 负责管理全服所有活跃直播间（roomID -> *Room）
 // 包含 sync.RWMutex，因此所有方法必须使用指针接收者 (*Hub)，禁止值拷贝
 type Hub struct {
-	mu    sync.RWMutex    // 读写锁：高频查房间并发走 RLock，仅建房/删房时走 Lock
-	rooms map[int64]*Room // 活跃房间表
+	mu           sync.RWMutex    // 读写锁：高频查房间并发走 RLock，仅建房/删房时走 Lock
+	rooms        map[int64]*Room // 活跃房间表
+	HistorySaver HistorySaver
+	RateLimiter  RateLimiter
+}
+
+type HistorySaver interface {
+	Save(ctx context.Context, roomID int64, payload []byte) error
+}
+
+type RateLimiter interface {
+	Allow(ctx context.Context, userID int64) (bool, error)
 }
 
 // NewHub 创建全局房间管理器
@@ -46,6 +59,8 @@ func (h *Hub) GetOrCreateRoom(roomID int64) *Room {
 // 若在 GetOrCreateRoom 与 TryRegister 之间的极短窗口内旧房间恰好空置退出，
 // TryRegister 会返回 false，此处自动循环重试并创建/进入新房间，彻底避免向已退出房间注册导致的死锁
 func (h *Hub) Join(roomID int64, c *Client) *Room {
+	c.HistorySaver = h.GetHistorySaver()
+	c.RateLimiter = h.GetRateLimiter()
 	for {
 		room := h.GetOrCreateRoom(roomID)
 		c.Room = room
@@ -63,6 +78,31 @@ func (h *Hub) removeRoom(roomID int64, target *Room) {
 	if cur, ok := h.rooms[roomID]; ok && cur == target {
 		delete(h.rooms, roomID)
 	}
+}
+
+func (h *Hub) SetHistorySaver(s HistorySaver) {
+	h.mu.Lock()
+	h.HistorySaver = s
+	h.mu.Unlock()
+}
+
+func (h *Hub) GetHistorySaver() (s HistorySaver) {
+	h.mu.RLock()
+	s = h.HistorySaver
+	h.mu.RUnlock()
+	return s
+}
+
+func (h *Hub) SetRateLimiter(l RateLimiter) {
+	h.mu.Lock()
+	h.RateLimiter = l
+	h.mu.Unlock()
+}
+
+func (h *Hub) GetRateLimiter() RateLimiter {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.RateLimiter
 }
 
 // RoomCount 返回当前活跃房间总数（用于监控与测试验证空房间回收）

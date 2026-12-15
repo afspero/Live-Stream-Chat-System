@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live-Stream-Chat-System 当前系统架构图</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --card: #ffffff;
+      --secondary: #f1f5f9;
+      --border: #cbd5e1;
+      --card-border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --chart-1: #2563eb;
+      --chart-2: #dc2626;
+      --chart-3: #d97706;
+      --chart-4: #7c3aed;
+      --chart-5: #0891b2;
+      --chart-6: #16a34a;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --surface: #0f172a;
+        --card: #1e293b;
+        --secondary: #334155;
+        --border: #475569;
+        --card-border: #334155;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --chart-1: #60a5fa;
+        --chart-2: #f87171;
+        --chart-3: #fbbf24;
+        --chart-4: #a78bfa;
+        --chart-5: #22d3ee;
+        --chart-6: #4ade80;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 20px;
+      background: var(--bg);
+      color: var(--foreground);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .stage-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--chart-6) 15%, transparent);
+      color: var(--chart-6);
+      border: 1px solid color-mix(in srgb, var(--chart-6) 35%, transparent);
+    }
+    .subtitle {
+      font-size: 12px;
+      color: var(--muted-foreground);
+      margin-top: 4px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--card-border);
+      font-size: 12px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .flow-btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .flow-btn:hover {
+      background: var(--secondary);
+    }
+    .flow-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .hint {
+      color: var(--muted-foreground);
+    }
+    .svg-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+    svg {
+      width: 100%;
+      min-width: 820px;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+    .node-group {
+      cursor: pointer;
+      transition: opacity 0.2s ease;
+    }
+    .node-group:hover rect.node-box {
+      stroke-width: 2.3;
+    }
+    .flow-edge {
+      transition: opacity 0.2s ease;
+    }
+    .dimmed {
+      opacity: 0.18;
+    }
+    .edge-active {
+      stroke-dasharray: 6 4;
+      animation: flowDash 0.9s linear infinite;
+    }
+    @keyframes flowDash {
+      to { stroke-dashoffset: -20; }
+    }
+    .node-selected rect.node-box {
+      stroke-width: 2.6;
+      filter: drop-shadow(0 0 6px color-mix(in srgb, var(--primary) 45%, transparent));
+    }
+    .info-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 12px;
+      margin-top: 10px;
+      border-top: 1px solid var(--card-border);
+      font-size: 13px;
+    }
+    .info-main {
+      flex: 1;
+      min-width: 280px;
+      line-height: 1.5;
+    }
+    .info-title {
+      font-weight: 700;
+      color: var(--foreground);
+    }
+    .info-sep {
+      margin: 0 6px;
+      color: var(--muted-foreground);
+    }
+    .info-desc {
+      color: var(--muted-foreground);
+    }
+    .info-file {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--muted-foreground);
+      background: var(--secondary);
+      padding: 4px 10px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="title-row">
+          <h1>Live-Stream-Chat-System 当前系统架构图</h1>
+          <span class="stage-badge">已完成 Day 1 ~ Day 4B</span>
+        </div>
+        <div class="subtitle">Go + Gin + Gorilla WebSocket + Per-Room 无锁事件循环 + 慢客户端背压 + Redis 热弹幕缓存 + Redis Lua 滑动窗口限流</div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="btn-group">
+        <button data-flow="all" class="flow-btn active">全览架构</button>
+        <button data-flow="danmaku" class="flow-btn">① 弹幕实时广播与背压</button>
+        <button data-flow="ratelimit" class="flow-btn">② Redis Lua 滑动窗口限流</button>
+        <button data-flow="history" class="flow-btn">③ 热弹幕写入与历史拉取</button>
+        <button data-flow="lifecycle" class="flow-btn">④ 心跳保活与空房回收</button>
+      </div>
+      <span class="hint">点击顶部按钮高亮链路 · 点击任意模块查看对应文件与职责</span>
+    </div>
+
+    <div class="svg-wrap">
+      <svg id="arch-svg" viewBox="0 0 980 436" role="img" aria-label="Live-Stream-Chat-System 当前系统架构图">
+        <defs>
+          <marker id="arrow-primary" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-1)" />
+          </marker>
+          <marker id="arrow-redis" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-2)" />
+          </marker>
+          <marker id="arrow-warn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-3)" />
+          </marker>
+          <marker id="arrow-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-4)" />
+          </marker>
+          <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-5)" />
+          </marker>
+          <marker id="arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--chart-6)" />
+          </marker>
+        </defs>
+
+        <!-- Go Server 外层虚线边界 -->
+        <rect x="192" y="12" width="574" height="412" rx="12"
+              fill="color-mix(in srgb, var(--secondary) 45%, transparent)"
+              stroke="var(--border)" stroke-width="1.5" stroke-dasharray="6 4" />
+        <text x="208" y="32" font-size="12" font-weight="600" fill="var(--muted-foreground)">
+          Go 弹幕服务节点（cmd/server/main.go · Gin + Gorilla WS · -addr :8080 / -redis localhost:6379）
+        </text>
+
+        <!-- 节点 1：浏览器调试台 -->
+        <g class="node-group" data-node="browser" data-flows="all danmaku ratelimit history lifecycle">
+          <rect class="node-box" x="14" y="48" width="136" height="358" rx="10"
+                fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
+          <rect x="14" y="48" width="136" height="30" rx="10" fill="color-mix(in srgb, var(--chart-1) 14%, transparent)" />
+          <text x="82" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">浏览器调试台</text>
+          <text x="82" y="96" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">web/index.html</text>
+          <line x1="26" y1="110" x2="138" y2="110" stroke="var(--card-border)" stroke-width="1" />
+          <text x="82" y="140" text-anchor="middle" font-size="12" fill="var(--foreground)">WS 长连接 (/ws)</text>
+          <text x="82" y="170" text-anchor="middle" font-size="12" fill="var(--foreground)">JSON 上行弹幕</text>
+          <text x="82" y="200" text-anchor="middle" font-size="12" fill="var(--foreground)">实时飘屏 / 限流提示</text>
+          <text x="82" y="230" text-anchor="middle" font-size="12" fill="var(--foreground)">自动回复 Pong</text>
+          <text x="82" y="260" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">连发 10 条按钮</text>
+          <line x1="26" y1="292" x2="138" y2="292" stroke="var(--card-border)" stroke-width="1" />
+          <text x="82" y="324" text-anchor="middle" font-size="12" fill="var(--foreground)">HTTP 拉历史</text>
+          <text x="82" y="348" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">GET /api/history</text>
+          <text x="82" y="380" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">GET / (页面入口)</text>
+        </g>
+
+        <!-- 节点 2：Gin /ws 升级入口 -->
+        <g class="node-group" data-node="gin_ws" data-flows="all danmaku lifecycle">
+          <rect class="node-box" x="208" y="48" width="154" height="64" rx="9"
+                fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.5" />
+          <text x="285" y="72" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Gin /ws 升级入口</text>
+          <text x="285" y="94" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">校验 room/user · 101 升级</text>
+        </g>
+
+        <!-- 节点 3：Client 双协程 -->
+        <g class="node-group" data-node="client" data-flows="all danmaku ratelimit history lifecycle">
+          <rect class="node-box" x="208" y="136" width="154" height="152" rx="9"
+                fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
+          <rect x="208" y="136" width="154" height="28" rx="9" fill="color-mix(in srgb, var(--chart-1) 14%, transparent)" />
+          <text x="285" y="155" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Client 双协程代理</text>
+          <text x="285" y="182" text-anchor="middle" font-size="12" fill="var(--foreground)">ReadPump 独占读</text>
+          <text x="285" y="201" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">4KB 限帧 · 防伪造清洗</text>
+          <text x="285" y="224" text-anchor="middle" font-size="12" fill="var(--foreground)">WritePump 独占写</text>
+          <text x="285" y="243" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">54s Ping / sendNotice 单播</text>
+          <text x="285" y="268" text-anchor="middle" font-size="11.5" fill="var(--chart-4)">send 写队列(256) + dropped</text>
+        </g>
+
+        <!-- 节点 4：Gin /api/history 接口 -->
+        <g class="node-group" data-node="gin_history" data-flows="all history">
+          <rect class="node-box" x="208" y="324" width="154" height="82" rx="9"
+                fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.5" />
+          <text x="285" y="352" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">GET /api/history</text>
+          <text x="285" y="374" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">校验 room_id / limit</text>
+          <text x="285" y="393" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">json.RawMessage 零重编</text>
+        </g>
+
+        <!-- 节点 5：Hub 多房间管理器 -->
+        <g class="node-group" data-node="hub" data-flows="all danmaku lifecycle">
+          <rect class="node-box" x="410" y="48" width="160" height="104" rx="9"
+                fill="var(--card)" stroke="var(--primary)" stroke-width="1.7" />
+          <rect x="410" y="48" width="160" height="28" rx="9" fill="color-mix(in srgb, var(--primary) 14%, transparent)" />
+          <text x="490" y="67" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Hub 多房间总管</text>
+          <text x="490" y="92" text-anchor="middle" font-size="12" fill="var(--foreground)">RWMutex Double-Check</text>
+          <text x="490" y="114" text-anchor="middle" font-size="12" fill="var(--foreground)">Join 空房竞态重试</text>
+          <text x="490" y="136" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">托管 Saver / RateLimiter</text>
+        </g>
+
+        <!-- 节点 6：Room 无锁事件循环 -->
+        <g class="node-group" data-node="room" data-flows="all danmaku lifecycle">
+          <rect class="node-box" x="410" y="176" width="160" height="112" rx="9"
+                fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.7" />
+          <rect x="410" y="176" width="160" height="28" rx="9" fill="color-mix(in srgb, var(--chart-4) 14%, transparent)" />
+          <text x="490" y="195" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Room 无锁事件循环</text>
+          <text x="490" y="222" text-anchor="middle" font-size="12" fill="var(--foreground)">每房独立 Run() 协程</text>
+          <text x="490" y="244" text-anchor="middle" font-size="12" fill="var(--foreground)">select+default 慢客丢弃</text>
+          <text x="490" y="268" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">唯一关 send · 空房 close(done)</text>
+        </g>
+
+        <!-- 节点 7：接口解耦层 -->
+        <g class="node-group" data-node="iface" data-flows="all ratelimit history">
+          <rect class="node-box" x="410" y="312" width="160" height="94" rx="9"
+                fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.5" stroke-dasharray="5 3" />
+          <text x="490" y="338" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Go 隐式接口解耦层</text>
+          <text x="490" y="360" text-anchor="middle" font-size="11.5" fill="var(--chart-3)">RateLimiter (Allow)</text>
+          <text x="490" y="379" text-anchor="middle" font-size="11.5" fill="var(--chart-5)">HistorySaver / HistoryReader</text>
+          <text x="490" y="396" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground)">ws 零依赖 go-redis · 易单测</text>
+        </g>
+
+        <!-- 节点 8：pprof 可观测 -->
+        <g class="node-group" data-node="pprof" data-flows="all lifecycle">
+          <rect class="node-box" x="610" y="48" width="142" height="86" rx="9"
+                fill="var(--card)" stroke="var(--chart-6)" stroke-width="1.5" />
+          <rect x="610" y="48" width="142" height="26" rx="9" fill="color-mix(in srgb, var(--chart-6) 14%, transparent)" />
+          <text x="681" y="66" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">pprof 可观测</text>
+          <text x="681" y="92" text-anchor="middle" font-size="11.5" fill="var(--foreground)">/debug/pprof/goroutine</text>
+          <text x="681" y="116" text-anchor="middle" font-size="11.5" fill="var(--chart-6)">50 并发 3→3 零泄漏</text>
+        </g>
+
+        <!-- 节点 9：Guard 限流风控层 (4B) -->
+        <g class="node-group" data-node="guard" data-flows="all ratelimit">
+          <rect class="node-box" x="610" y="154" width="142" height="102" rx="9"
+                fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.7" />
+          <rect x="610" y="154" width="142" height="26" rx="9" fill="color-mix(in srgb, var(--chart-3) 15%, transparent)" />
+          <text x="681" y="172" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Guard 限流层 (4B)</text>
+          <text x="681" y="197" text-anchor="middle" font-size="11.5" fill="var(--foreground)">Lua 滑动窗口 (5条/3s)</text>
+          <text x="681" y="217" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">EVALSHA · seq 防覆盖</text>
+          <text x="681" y="238" text-anchor="middle" font-size="11" fill="var(--chart-3)">超频单播 · 异常 Fail-Open</text>
+        </g>
+
+        <!-- 节点 10：internal/cache 热缓存层 (4A) -->
+        <g class="node-group" data-node="cache_store" data-flows="all history">
+          <rect class="node-box" x="610" y="276" width="142" height="130" rx="9"
+                fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.6" />
+          <rect x="610" y="276" width="142" height="26" rx="9" fill="color-mix(in srgb, var(--chart-2) 14%, transparent)" />
+          <text x="681" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Cache 缓存层 (4A)</text>
+          <text x="681" y="319" text-anchor="middle" font-size="11.5" fill="var(--foreground)">NewRedisClient Ping</text>
+          <text x="681" y="341" text-anchor="middle" font-size="11.5" fill="var(--foreground)">Save: Pipeline 1 RTT</text>
+          <text x="681" y="361" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">LPUSH + LTRIM + EXPIRE</text>
+          <text x="681" y="386" text-anchor="middle" font-size="11.5" fill="var(--foreground)">Recent: LRange 正序反转</text>
+        </g>
+
+        <!-- 节点 11：待拼积木（演进路线） -->
+        <g class="node-group" data-node="roadmap" data-flows="all">
+          <rect class="node-box" x="810" y="48" width="156" height="86" rx="10"
+                fill="color-mix(in srgb, var(--card) 70%, transparent)" stroke="var(--border)" stroke-width="1.4" stroke-dasharray="5 3" />
+          <rect x="810" y="48" width="156" height="24" rx="10" fill="color-mix(in srgb, var(--secondary) 80%, transparent)" />
+          <text x="888" y="64" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">待拼积木 (下一步)</text>
+          <text x="888" y="88" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">4C: Redis Pub/Sub 跨节点</text>
+          <text x="888" y="106" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Day6: Kafka + MySQL 落盘</text>
+          <text x="888" y="124" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Day8: 100ms 批量 + AC词</text>
+        </g>
+
+        <!-- 节点 12：Docker Redis 7 -->
+        <g class="node-group" data-node="redis" data-flows="all ratelimit history">
+          <rect class="node-box" x="810" y="154" width="156" height="252" rx="10"
+                fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
+          <rect x="810" y="154" width="156" height="28" rx="10" fill="color-mix(in srgb, var(--chart-2) 14%, transparent)" />
+          <text x="888" y="173" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Docker Redis 7</text>
+          <text x="888" y="198" text-anchor="middle" font-size="11.5" fill="var(--chart-6)">redis:7-alpine (healthy)</text>
+          <text x="888" y="217" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">localhost:6379</text>
+          <line x1="822" y1="229" x2="954" y2="229" stroke="var(--card-border)" stroke-width="1" />
+          <text x="888" y="252" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-3)">ZSet 滑动窗口限流</text>
+          <text x="888" y="271" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">danmaku:ratelimit:{uid}</text>
+          <line x1="822" y1="286" x2="954" y2="286" stroke="var(--card-border)" stroke-width="1" />
+          <text x="888" y="309" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-2)">List 热弹幕缓存</text>
+          <text x="888" y="328" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">danmaku:recent:{rid}</text>
+          <text x="888" y="348" text-anchor="middle" font-size="11" fill="var(--foreground)">最多 100 条 · 24h TTL</text>
+          <line x1="822" y1="362" x2="954" y2="362" stroke="var(--card-border)" stroke-width="1" />
+          <text x="888" y="386" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">AOF 卷 · 256MB LRU</text>
+        </g>
+
+        <!-- 连接箭头（严格零交叉布局） -->
+        <!-- Browser -> Gin /ws -->
+        <g class="flow-edge" data-flows="all danmaku lifecycle">
+          <path d="M 150 78 L 206 78" fill="none" stroke="var(--chart-1)" stroke-width="1.8" marker-end="url(#arrow-primary)" />
+          <text x="178" y="71" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">WS 握手</text>
+        </g>
+
+        <!-- Gin /ws -> Client -->
+        <g class="flow-edge" data-flows="all danmaku lifecycle">
+          <path d="M 285 112 L 285 134" fill="none" stroke="var(--chart-1)" stroke-width="1.8" marker-end="url(#arrow-primary)" />
+        </g>
+
+        <!-- Gin /ws -> Hub -->
+        <g class="flow-edge" data-flows="all danmaku lifecycle">
+          <path d="M 362 80 L 408 80" fill="none" stroke="var(--chart-1)" stroke-width="1.8" marker-end="url(#arrow-primary)" />
+          <text x="385" y="73" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">Join</text>
+        </g>
+
+        <!-- Browser -> Client (上行弹幕) -->
+        <g class="flow-edge" data-flows="all danmaku ratelimit history">
+          <path d="M 150 176 L 206 176" fill="none" stroke="var(--chart-1)" stroke-width="1.8" marker-end="url(#arrow-primary)" />
+          <text x="178" y="169" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">上行弹幕</text>
+        </g>
+
+        <!-- Client -> Browser (实时推送 / 限流提示 / Ping) -->
+        <g class="flow-edge" data-flows="all danmaku ratelimit lifecycle">
+          <path d="M 208 220 L 152 220" fill="none" stroke="var(--chart-4)" stroke-width="1.8" marker-end="url(#arrow-purple)" />
+          <text x="180" y="238" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">推送/提示</text>
+        </g>
+
+        <!-- Browser <-> Gin /api/history -->
+        <g class="flow-edge" data-flows="all history">
+          <path d="M 150 350 L 206 350" fill="none" stroke="var(--chart-5)" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
+          <text x="178" y="343" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">查历史</text>
+        </g>
+        <g class="flow-edge" data-flows="all history">
+          <path d="M 208 378 L 152 378" fill="none" stroke="var(--chart-5)" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
+          <text x="180" y="395" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">正序 JSON</text>
+        </g>
+
+        <!-- Hub -> Room (创建/注册) & Room -> Hub (空房回收) -->
+        <g class="flow-edge" data-flows="all danmaku lifecycle">
+          <path d="M 462 152 L 462 174" fill="none" stroke="var(--chart-1)" stroke-width="1.8" marker-end="url(#arrow-primary)" />
+          <text x="454" y="167" text-anchor="end" font-size="11" fill="var(--muted-foreground)">创建/注册</text>
+        </g>
+        <g class="flow-edge" data-flows="all lifecycle">
+          <path d="M 518 176 L 518 154" fill="none" stroke="var(--chart-6)" stroke-width="1.8" marker-end="url(#arrow-green)" />
+          <text x="526" y="167" text-anchor="start" font-size="11" fill="var(--muted-foreground)">空房回收</text>
+        </g>
+
+        <!-- Client -> Room (Broadcast / Unregister) -->
+        <g class="flow-edge" data-flows="all danmaku lifecycle">
+          <path d="M 362 212 L 408 212" fill="none" stroke="var(--chart-1)" stroke-width="1.8" marker-end="url(#arrow-primary)" />
+          <text x="385" y="205" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">广播/退房</text>
+        </g>
+
+        <!-- Room -> Client (背压写入 send) -->
+        <g class="flow-edge" data-flows="all danmaku">
+          <path d="M 410 246 L 364 246" fill="none" stroke="var(--chart-4)" stroke-width="1.8" marker-end="url(#arrow-purple)" />
+          <text x="387" y="262" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">c.send</text>
+        </g>
+
+        <!-- Client -> 接口解耦层 (Allow / Save) -->
+        <g class="flow-edge" data-flows="all ratelimit history">
+          <path d="M 362 276 L 386 276 L 386 338 L 408 338" fill="none" stroke="var(--chart-3)" stroke-width="1.8" marker-end="url(#arrow-warn)" />
+          <text x="392" y="308" text-anchor="start" font-size="10.5" fill="var(--muted-foreground)">Allow/Save</text>
+        </g>
+
+        <!-- Gin /api/history -> 接口解耦层 (Recent) -->
+        <g class="flow-edge" data-flows="all history">
+          <path d="M 362 372 L 408 372" fill="none" stroke="var(--chart-5)" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
+          <text x="385" y="388" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Recent</text>
+        </g>
+
+        <!-- 接口解耦层 -> Guard 限流层 -->
+        <g class="flow-edge" data-flows="all ratelimit">
+          <path d="M 570 338 L 590 338 L 590 205 L 608 205" fill="none" stroke="var(--chart-3)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-warn)" />
+        </g>
+
+        <!-- 接口解耦层 -> Cache 缓存层 -->
+        <g class="flow-edge" data-flows="all history">
+          <path d="M 570 364 L 608 364" fill="none" stroke="var(--chart-5)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-cyan)" />
+          <text x="589" y="357" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground)">实现</text>
+        </g>
+
+        <!-- Hub -> pprof 观测 -->
+        <g class="flow-edge" data-flows="all lifecycle">
+          <path d="M 570 92 L 608 92" fill="none" stroke="var(--chart-6)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow-green)" />
+          <text x="589" y="85" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground)">观测</text>
+        </g>
+
+        <!-- Guard -> Docker Redis (Lua 原子限流) -->
+        <g class="flow-edge" data-flows="all ratelimit">
+          <path d="M 752 205 L 808 205" fill="none" stroke="var(--chart-3)" stroke-width="1.8" marker-end="url(#arrow-warn)" />
+          <text x="780" y="198" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Lua 原子</text>
+        </g>
+
+        <!-- Cache <-> Docker Redis -->
+        <g class="flow-edge" data-flows="all history">
+          <path d="M 752 320 L 808 320" fill="none" stroke="var(--chart-2)" stroke-width="1.8" marker-end="url(#arrow-redis)" />
+          <text x="780" y="313" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Pipeline</text>
+        </g>
+        <g class="flow-edge" data-flows="all history">
+          <path d="M 810 368 L 754 368" fill="none" stroke="var(--chart-5)" stroke-width="1.8" marker-end="url(#arrow-cyan)" />
+          <text x="782" y="385" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">LRange</text>
+        </g>
+
+        <!-- 待拼积木 -> Redis -->
+        <g class="flow-edge" data-flows="all">
+          <path d="M 888 134 L 888 152" fill="none" stroke="var(--border)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrow-warn)" />
+        </g>
+      </svg>
+    </div>
+
+    <div class="info-bar">
+      <div class="info-main">
+        <span id="info-title" class="info-title">全览架构（已完成 Day 1 ~ Day 4B）</span>
+        <span class="info-sep">·</span>
+        <span id="info-desc" class="info-desc">单机高并发 WebSocket 引擎、Redis 热弹幕缓存（4A）与 Redis Lua 滑动窗口限流（4B）已全部落地，6 个自动化并发测试全绿。</span>
+      </div>
+      <span id="info-file" class="info-file">cmd/server · internal/ws · internal/cache · internal/guard</span>
+    </div>
+  </div>
+
+  <script>
+    const flowMeta = {
+      all: {
+        title: "全览架构（已完成 Day 1 ~ Day 4B）",
+        desc: "单机高并发 WebSocket 引擎、Redis 热弹幕缓存（4A）与 Redis Lua 滑动窗口限流（4B）已全部落地，6 个自动化并发测试全绿。",
+        file: "cmd/server · internal/ws · internal/cache · internal/guard"
+      },
+      danmaku: {
+        title: "① 弹幕实时广播与背压隔离链路",
+        desc: "浏览器发 JSON 弹幕 → ReadPump 限帧并覆盖权威 room_id/user_id → 投递 Room.Run 无锁循环 → select+default 非阻塞塞入同房各客户端 send(256)（满则丢弃计数）→ WritePump 串行下发。",
+        file: "client.go → room.go → client.go (WritePump)"
+      },
+      ratelimit: {
+        title: "② Redis Lua 滑动窗口防刷屏链路（积木 4B）",
+        desc: "发弹幕在写缓存与广播前先经 RateLimiter.Allow 调用 Redis ZSet+Lua 原子脚本（默认每 3 秒最多 5 条）；超频时通过 sendNotice 仅给发送者单播提示，不写历史、不打扰全房；Redis 异常自动 Fail-Open 降级。",
+        file: "client.go → guard/ratelimit.go → Redis ZSet"
+      },
+      history: {
+        title: "③ 热弹幕写入与历史拉取链路（积木 4A）",
+        desc: "合规弹幕经 HistorySaver 接口带 500ms 超时调用 Pipeline(LPUSH+LTRIM+EXPIRE) 写 Redis（失败仅打日志不阻断广播）；进房调 GET /api/history 经 LRange 反转为时间正序并用 json.RawMessage 零重编返回。",
+        file: "client.go → cache/history.go → Redis List → main.go"
+      },
+      lifecycle: {
+        title: "④ 心跳保活、优雅断开与空房零泄漏回收",
+        desc: "WritePump 每 54s 发 Ping，ReadPump 60s 无 Pong 超时踢出；断开时 ReadPump defer 调 Unregister → Room.Run 唯一关闭 client.send 联动 WritePump 退出；最后一人离房后 close(done) 并回调 Hub.removeRoom 安全删房。",
+        file: "client.go (ReadPump/WritePump) → room.go → hub.go"
+      }
+    };
+
+    const nodeMeta = {
+      browser: {
+        title: "浏览器调试台（客户端）",
+        desc: "内置飘屏预览、消息帧日志、纯文本/JSON 协议切换与「连发 10 条」按钮，可直观验收房间隔离、限流拦截与 /api/history。",
+        file: "web/index.html"
+      },
+      gin_ws: {
+        title: "Gin /ws 协议升级入口",
+        desc: "解析并校验正整数 room_id / user_id，调用 gorilla/websocket Upgrader 完成 HTTP 101 升级，通过 hub.Join 进房后启动 WritePump / ReadPump 双协程。",
+        file: "cmd/server/main.go (handleWebSocket)"
+      },
+      client: {
+        title: "Client 单连接双协程代理",
+        desc: "严守 gorilla/websocket 一读一写约束：ReadPump 负责限帧、Pong 续期、防伪造、限流拦截与热缓存写入；WritePump 串行下发正常弹幕、sendNotice 系统提示与 54s Ping。",
+        file: "internal/ws/client.go · message.go"
+      },
+      gin_history: {
+        title: "GET /api/history 热弹幕历史接口",
+        desc: "校验 room_id 与可选 limit（默认 50），通过 HistoryReader.Recent 获取时间正序字节列表，包装为 json.RawMessage 直接响应，避免重复反序列化/序列化及 Base64 编码坑。",
+        file: "cmd/server/main.go (handleHistory)"
+      },
+      hub: {
+        title: "Hub 多房间总管",
+        desc: "采用 sync.RWMutex Double-Check 懒创建活跃房间；Join 内置循环重试化解空房销毁竞态并统一注入 HistorySaver 与 RateLimiter；removeRoom 指针比对安全删房。",
+        file: "internal/ws/hub.go"
+      },
+      room: {
+        title: "Room 单房间无锁事件循环",
+        desc: "每个活跃直播间独占一个 Run() 协程，clients map 全程无锁无竞争；broadcast(256) 遍历时用 select+default 隔离慢客户端；unregister 唯一掌握 close(client.send) 关闭权。",
+        file: "internal/ws/room.go"
+      },
+      iface: {
+        title: "Go 隐式接口解耦层",
+        desc: "ws 包定义 HistorySaver / RateLimiter，main 包定义 HistoryReader，核心引擎零 import go-redis；6 个并发与业务单测全部脱离 Docker 秒跑全绿。",
+        file: "internal/ws/hub.go · cmd/server/main.go"
+      },
+      pprof: {
+        title: "net/http/pprof 性能观测端点",
+        desc: "挂载 /debug/pprof/goroutine、heap、profile、mutex 等端点；自动化 50 并发长连接压测验证退出后 Goroutine 严格回到基线（baseline=3 → after=3）。",
+        file: "cmd/server/main.go (registerPprof) · main_test.go"
+      },
+      guard: {
+        title: "Guard 滑动窗口限流层（积木 4B）",
+        desc: "基于 Redis ZSet + Lua 原子脚本实现单用户滑动窗口限流（默认 3 秒最多 5 条）；使用 atomic.Uint64 拼接唯一 member 防同毫秒覆盖，EVALSHA 缓存提速。",
+        file: "internal/guard/ratelimit.go"
+      },
+      cache_store: {
+        title: "Cache 热弹幕缓存层（积木 4A）",
+        desc: "NewRedisClient 配齐建连/读写超时并启动 Ping 校验；HistoryStore 用 Pipeline 合并 LPUSH+LTRIM+EXPIRE 为 1 次 RTT，Recent 将倒序列表反转为时间正序。",
+        file: "internal/cache/redis.go · internal/cache/history.go"
+      },
+      redis: {
+        title: "Docker Redis 7（缓存与风控层）",
+        desc: "docker-compose 一键拉起 redis:7-alpine，开启 AOF 持久化与 256MB allkeys-lru；承载 ZSet 滑动窗口限流与 List 最近 100 条热弹幕缓存。",
+        file: "docker-compose.yml"
+      },
+      roadmap: {
+        title: "下一步待拼积木（Day 4C ~ Day 14）",
+        desc: "4C Redis Pub/Sub 双节点(:8080/:8081)互通 → Day 6~7 Kafka+MySQL 批量幂等落盘 → Day 8~10 100ms 批量聚合+sync.Pool+AC 敏感词 → Day 11~14 压测调优。",
+        file: "PROJECT_PLAN.md · TASKS.md"
+      }
+    };
+
+    const buttons = document.querySelectorAll(".flow-btn");
+    const nodes = document.querySelectorAll(".node-group");
+    const edges = document.querySelectorAll(".flow-edge");
+    const infoTitle = document.getElementById("info-title");
+    const infoDesc = document.getElementById("info-desc");
+    const infoFile = document.getElementById("info-file");
+
+    function setInfo(meta) {
+      infoTitle.textContent = meta.title;
+      infoDesc.textContent = meta.desc;
+      infoFile.textContent = meta.file;
+    }
+
+    function applyFlow(flow) {
+      buttons.forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.flow === flow);
+      });
+
+      nodes.forEach(n => {
+        n.classList.remove("node-selected");
+        const flows = n.dataset.flows.split(" ");
+        n.classList.toggle("dimmed", flow !== "all" && !flows.includes(flow));
+      });
+
+      edges.forEach(e => {
+        const flows = e.dataset.flows.split(" ");
+        const match = flow === "all" || flows.includes(flow);
+        e.classList.toggle("dimmed", !match);
+        const path = e.querySelector("path");
+        if (path) path.classList.toggle("edge-active", flow !== "all" && match);
+      });
+
+      setInfo(flowMeta[flow]);
+    }
+
+    buttons.forEach(btn => btn.addEventListener("click", () => applyFlow(btn.dataset.flow)));
+    nodes.forEach(n => {
+      n.addEventListener("click", () => {
+        nodes.forEach(x => x.classList.remove("node-selected"));
+        n.classList.add("node-selected");
+        const key = n.dataset.node;
+        if (nodeMeta[key]) setInfo(nodeMeta[key]);
+      });
+    });
+  </script>
+</body>
+</html>
