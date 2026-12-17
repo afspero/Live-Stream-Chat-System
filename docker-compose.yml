@@ -1,5 +1,5 @@
 # Docker Compose V2 无需写顶级 version 字段
-# services 下定义需要一键启停的所有服务（Day 6~7 会在这里继续追加 mysql 和 kafka）
+# services 下定义需要一键启停的所有基础设施：Redis + MySQL + Kafka（KRaft 单节点）
 services:
   # 服务名：在同一个 compose 网络内，其他容器可以直接用 "redis:6379" 访问它
   redis:
@@ -33,6 +33,71 @@ services:
     # 重启策略：容器意外崩溃或重启 Docker 时自动拉起；但手动执行 docker compose stop/down 后不会自动重启
     restart: unless-stopped
 
+  # MySQL 8：弹幕持久化存储（配合 GORM AutoMigrate 与批量 INSERT IGNORE 幂等落库）
+  mysql:
+    image: mysql:8.4
+    container_name: live-house-mysql
+    ports:
+      - "3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root          # 本地开发 root 密码（DSN: root:root@tcp(localhost:3306)/live_house...）
+      MYSQL_DATABASE: live_house         # 容器首次初始化时自动创建的数据库名
+      TZ: Asia/Shanghai                  # 统一容器时区，避免 created_at 时间差 8 小时
+    command:
+      - --character-set-server=utf8mb4   # 完整支持 4 字节 UTF-8（emoji 弹幕必备）
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql        # 持久化数据库文件，重建容器不丢表与数据
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 15s                  # MySQL 首次初始化较慢，预留 15 秒启动宽限期
+    restart: unless-stopped
+
+  # Apache Kafka 3.9（KRaft 模式）：单容器同时担任 Broker + Controller，彻底免去 ZooKeeper
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: live-house-kafka
+    ports:
+      - "9092:9092"                      # 本机 Go server / consumer 通过 localhost:9092 直连
+    environment:
+      # --- KRaft 集群与角色配置 ---
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      CLUSTER_ID: "5L6g3nShT-eMCtK--X86sw" # 固定集群 UUID，防止容器重建后与持久化日志不匹配
+
+      # --- 监听与对外广播地址 ---
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      # --- 单节点开发调优 ---
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1             # 单节点必须为 1，否则消费组提交 offset 会卡住
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0             # 消费组首个成员加入无需等待 3 秒 rebalance
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"               # 首次发送 danmaku_events 时自动建 Topic
+      KAFKA_NUM_PARTITIONS: 3                               # 默认 3 分区，按 room_id 哈希保证同房间有序
+
+      # --- JVM 内存限制（防本机开发吃掉过多内存） ---
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    volumes:
+      - kafka_data:/tmp/kraft-combined-logs # Apache 官方镜像默认日志目录，appuser 自带写权限
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    restart: unless-stopped
+
 # 声明顶层命名卷，由 Docker 自动管理宿主机上的实际存储位置
 volumes:
   redis_data:
+  mysql_data:
+  kafka_data:

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"Live-Stream-Chat-System/internal/api"
 	"Live-Stream-Chat-System/internal/ws"
 
 	"github.com/gin-gonic/gin"
@@ -50,7 +51,7 @@ func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, msg string
 
 func TestRoomBroadcastAndIsolation(t *testing.T) {
 	hub := ws.NewHub()
-	srv := httptest.NewServer(setupRouter(hub, nil))
+	srv := httptest.NewServer(api.NewRouter(hub, nil))
 	defer srv.Close()
 
 	clientA := dialWS(t, srv.URL, 1001, 101)
@@ -102,7 +103,7 @@ func TestRoomBroadcastAndIsolation(t *testing.T) {
 
 func TestSlowClientBackpressure(t *testing.T) {
 	hub := ws.NewHub()
-	srv := httptest.NewServer(setupRouter(hub, nil))
+	srv := httptest.NewServer(api.NewRouter(hub, nil))
 	defer srv.Close()
 
 	// slowConn 连入后完全不调用 ReadMessage，模拟网络卡死/慢消费客户端
@@ -152,7 +153,7 @@ func TestSlowClientBackpressure(t *testing.T) {
 
 func TestConcurrentConnectDisconnectNoGoroutineLeak(t *testing.T) {
 	hub := ws.NewHub()
-	srv := httptest.NewServer(setupRouter(hub, nil))
+	srv := httptest.NewServer(api.NewRouter(hub, nil))
 	defer srv.Close()
 
 	// 先热身一次并稳定基线 Goroutine 数
@@ -219,7 +220,7 @@ func TestHeartbeatTimeoutDisconnectsDeadClient(t *testing.T) {
 	hub := ws.NewHub()
 	router := gin.New()
 	router.GET("/ws", func(c *gin.Context) {
-		conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+		conn, err := api.Upgrader.Upgrade(c.Writer, c.Request, nil)
 		if err != nil {
 			return
 		}
@@ -305,7 +306,7 @@ func TestHistorySaveAndFetchAPI(t *testing.T) {
 	store := newMemoryHistoryStore(3)
 	hub.SetHistorySaver(store)
 
-	srv := httptest.NewServer(setupRouter(hub, store))
+	srv := httptest.NewServer(api.NewRouter(hub, store))
 	defer srv.Close()
 
 	conn := dialWS(t, srv.URL, 5001, 501)
@@ -376,7 +377,7 @@ func TestRateLimitBlocksBurstAndNotifiesSenderOnly(t *testing.T) {
 	hub.SetHistorySaver(store)
 	hub.SetRateLimiter(&memoryRateLimiter{limit: 3, counts: make(map[int64]int)})
 
-	srv := httptest.NewServer(setupRouter(hub, store))
+	srv := httptest.NewServer(api.NewRouter(hub, store))
 	defer srv.Close()
 
 	clientA := dialWS(t, srv.URL, 6001, 601)
@@ -499,12 +500,12 @@ func TestCrossNodePubSubBroadcastAndUnsubscribe(t *testing.T) {
 	// 模拟两个独立的 Go 弹幕节点（类似 :8080 和 :8081）共用同一套 Redis Pub/Sub
 	hubA := ws.NewHub()
 	hubA.SetMessageBus(bus)
-	nodeA := httptest.NewServer(setupRouter(hubA, nil))
+	nodeA := httptest.NewServer(api.NewRouter(hubA, nil))
 	defer nodeA.Close()
 
 	hubB := ws.NewHub()
 	hubB.SetMessageBus(bus)
-	nodeB := httptest.NewServer(setupRouter(hubB, nil))
+	nodeB := httptest.NewServer(api.NewRouter(hubB, nil))
 	defer nodeB.Close()
 
 	clientA := dialWS(t, nodeA.URL, 7001, 701)
@@ -544,4 +545,113 @@ func TestCrossNodePubSubBroadcastAndUnsubscribe(t *testing.T) {
 	waitUntil(t, 2*time.Second, func() bool {
 		return hubA.RoomCount() == 0 && hubB.RoomCount() == 0 && bus.SubCount(7001) == 0
 	}, "rooms reclaimed and pubsub unsubscribed on both nodes")
+}
+
+// memoryEventPublisher 供单测模拟 Kafka Producer，校验每条合规弹幕均带上唯一 MsgID 且被限流消息不投递
+type memoryEventPublisher struct {
+	mu     sync.Mutex
+	events []publishedEvent
+}
+
+type publishedEvent struct {
+	roomID  int64
+	payload []byte
+}
+
+func (p *memoryEventPublisher) PublishEvent(_ context.Context, roomID int64, payload []byte) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.events = append(p.events, publishedEvent{
+		roomID:  roomID,
+		payload: append([]byte(nil), payload...),
+	})
+	return nil
+}
+
+func (p *memoryEventPublisher) Snapshot() []publishedEvent {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	cp := make([]publishedEvent, len(p.events))
+	copy(cp, p.events)
+	return cp
+}
+
+func TestMsgIDOverrideAndKafkaEventPublishing(t *testing.T) {
+	hub := ws.NewHub()
+	pub := &memoryEventPublisher{}
+	hub.SetEventPublisher(pub)
+	hub.SetRateLimiter(&memoryRateLimiter{limit: 2, counts: make(map[int64]int)})
+
+	srv := httptest.NewServer(api.NewRouter(hub, nil))
+	defer srv.Close()
+
+	conn := dialWS(t, srv.URL, 8001, 801)
+	defer conn.Close()
+	waitUntil(t, 2*time.Second, func() bool { return hub.OnlineCount(8001) == 1 }, "client joined 8001")
+
+	// 连发 3 条，全部故意伪造相同 msg_id；限流为 2，前 2 条应覆盖为不同 UUID 并投递 Kafka，第 3 条被拦截
+	for i := 1; i <= 3; i++ {
+		raw := fmt.Sprintf(`{"msg_id":"forged-id","content":"kafka-%d","color":"#ffffff"}`, i)
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(raw)); err != nil {
+			t.Fatalf("write %d failed: %v", i, err)
+		}
+	}
+
+	// 读取 2 条正常弹幕 + 1 条限流提示
+	for i := 0; i < 3; i++ {
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, _, err := conn.ReadMessage(); err != nil {
+			t.Fatalf("read %d failed: %v", i, err)
+		}
+	}
+
+	events := pub.Snapshot()
+	if len(events) != 2 {
+		t.Fatalf("expected 2 kafka events (3rd rate-limited), got %d", len(events))
+	}
+	var m1, m2 ws.Message
+	_ = json.Unmarshal(events[0].payload, &m1)
+	_ = json.Unmarshal(events[1].payload, &m2)
+
+	if events[0].roomID != 8001 || events[1].roomID != 8001 {
+		t.Fatalf("unexpected roomIDs in kafka events: %d, %d", events[0].roomID, events[1].roomID)
+	}
+	if m1.MsgID == "" || m2.MsgID == "" || m1.MsgID == "forged-id" || m2.MsgID == "forged-id" {
+		t.Fatalf("expected server-generated MsgID, got %q and %q", m1.MsgID, m2.MsgID)
+	}
+	if m1.MsgID == m2.MsgID {
+		t.Fatalf("expected unique MsgIDs per message, got duplicate %q", m1.MsgID)
+	}
+}
+
+func TestFallbackHistoryReaderBackfillsRedisOnCacheMiss(t *testing.T) {
+	redisCache := newMemoryHistoryStore(10)
+	mysqlDB := newMemoryHistoryStore(10)
+
+	// 模拟 Redis 刚重启为空，但 MySQL 持久化表里已有 2 条历史弹幕
+	_ = mysqlDB.Save(context.Background(), 9001, []byte(`{"msg_id":"m1","room_id":9001,"user_id":1,"content":"old-1"}`))
+	_ = mysqlDB.Save(context.Background(), 9001, []byte(`{"msg_id":"m2","room_id":9001,"user_id":2,"content":"old-2"}`))
+
+	reader := api.NewFallbackHistoryReader(redisCache, mysqlDB, redisCache)
+
+	// 第一次查：Redis 未命中 -> 回源 MySQL 返回 2 条，并顺手回填 Redis
+	msgs, err := reader.Recent(context.Background(), 9001, 10)
+	if err != nil {
+		t.Fatalf("fallback recent error: %v", err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("expected 2 messages from mysql fallback, got %d", len(msgs))
+	}
+
+	// 验证 Redis 已经被按正确顺序回填
+	cached, _ := redisCache.Recent(context.Background(), 9001, 10)
+	if len(cached) != 2 {
+		t.Fatalf("expected redis backfilled with 2 messages, got %d", len(cached))
+	}
+	var first, second ws.Message
+	_ = json.Unmarshal(cached[0], &first)
+	_ = json.Unmarshal(cached[1], &second)
+	if first.Content != "old-1" || second.Content != "old-2" {
+		t.Fatalf("expected chronological backfill [old-1, old-2], got [%s, %s]", first.Content, second.Content)
+	}
 }

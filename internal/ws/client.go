@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
 
@@ -34,10 +35,11 @@ type Client struct {
 	//   - 写入方：仅 Room.Run() 广播时通过非阻塞 select 投递
 	//   - 读取方：仅 Client.WritePump() 顺序取出写入网络
 	//   - 关闭权：唯一收口在 Room.Run() 的 unregister 分支，杜绝 send on closed channel panic
-	send         chan []byte
-	HistorySaver HistorySaver
-	RateLimiter  RateLimiter
-	MessageBus   MessageBus
+	send           chan []byte
+	HistorySaver   HistorySaver
+	RateLimiter    RateLimiter
+	MessageBus     MessageBus
+	EventPublisher EventPublisher
 
 	// dropped 统计因写队列满被背压丢弃的弹幕数；使用原子变量避免加锁，退出时再汇总打日志
 	dropped atomic.Uint64
@@ -177,7 +179,9 @@ func (c *Client) handleMessage(rawMsg []byte) {
 		}
 	}
 
-	// 强制覆盖 RoomID / UserID 防伪造，并由服务端统一打权威时间戳
+	// 强制覆盖 MsgID / RoomID / UserID 防伪造，并由服务端统一打权威时间戳
+	// 使用时间有序的 UUID v7 作为全链路幂等键（防 Kafka 重试/崩溃重放导致 MySQL 重复入库）
+	msg.MsgID = generateMsgID()
 	msg.RoomID = c.RoomID
 	msg.UserID = c.UserID
 	msg.CreatedAt = time.Now().UnixMilli()
@@ -194,6 +198,12 @@ func (c *Client) handleMessage(rawMsg []byte) {
 		}
 		cancel()
 	}
+	// 异步投递 Kafka 削峰落库：注意传 context.Background()，不要在返回后立刻 cancel（异步缓冲发送依赖 ctx）
+	if c.EventPublisher != nil {
+		if err := c.EventPublisher.PublishEvent(context.Background(), c.RoomID, payload); err != nil {
+			log.Printf("room %d user %d publish kafka event error: %v", c.RoomID, c.UserID, err)
+		}
+	}
 	if c.MessageBus != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		err := c.MessageBus.Publish(ctx, c.RoomID, payload)
@@ -204,6 +214,14 @@ func (c *Client) handleMessage(rawMsg []byte) {
 		log.Printf("room %d user %d publish error (fallback local): %v", c.RoomID, c.UserID, err)
 	}
 	c.Room.Broadcast(payload)
+}
+
+// generateMsgID 生成全局唯一且按时间递增的弹幕 ID（优先 UUID v7，失败降级 UUID v4）
+func generateMsgID() string {
+	if id, err := uuid.NewV7(); err == nil {
+		return id.String()
+	}
+	return uuid.NewString()
 }
 
 // sendNotice 仅向当前客户端单播一条系统提示（非阻塞，不干扰同房其他观众）

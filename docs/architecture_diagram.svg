@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 524" width="980" height="524" role="img" aria-label="Live-Stream-Chat-System 微观流程架构图">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 644" width="980" height="644" role="img" aria-label="Live-Stream-Chat-System 微观流程架构图">
   <defs>
     <style>
       text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
@@ -24,19 +24,19 @@
   </defs>
 
   <!-- 白色卡片底板 -->
-  <rect x="0" y="0" width="980" height="524" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" />
+  <rect x="0" y="0" width="980" height="644" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" />
 
   <!-- 顶部标题栏 -->
   <text x="20" y="30" font-size="16" font-weight="700" fill="#0f172a">Live-Stream-Chat-System 微观流程架构图</text>
-  <rect x="348" y="13" width="234" height="22" rx="11" fill="#dcfce7" stroke="#86efac" stroke-width="1" />
-  <text x="465" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="#15803d">已完成 Day 1 ~ Day 4C (Redis 三件套)</text>
-  <text x="20" y="48" font-size="11.5" fill="#64748b">Go + Gin + Gorilla WS + Per-Room 无锁循环 + 背压隔离 + Redis 热缓存(4A) + Lua 限流(4B) + Pub/Sub 跨节点(4C)</text>
+  <rect x="348" y="13" width="276" height="22" rx="11" fill="#dcfce7" stroke="#86efac" stroke-width="1" />
+  <text x="486" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="#15803d">已完成 Day 1 ~ Day 7 (Redis + Kafka + MySQL)</text>
+  <text x="20" y="48" font-size="11.5" fill="#64748b">Gin + Gorilla WS + Per-Room 背压 + Redis(4A/4B/4C) + franz-go Kafka(5B) + 独立 Consumer 批量幂等落盘 MySQL 8.4(5C/5D)</text>
   <line x1="16" y1="58" x2="964" y2="58" stroke="#e2e8f0" stroke-width="1" />
 
   <g transform="translate(0, 56)">
     <!-- Go Server 外层虚线边界 -->
     <rect x="192" y="12" width="574" height="444" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4" />
-    <text x="208" y="32" font-size="12" font-weight="600" fill="#64748b">Go 弹幕服务节点 A（cmd/server/main.go · Gin + Gorilla WS · -addr :8080 · 支持多实例扩容）</text>
+    <text x="208" y="32" font-size="12" font-weight="600" fill="#64748b">Go 弹幕服务节点 A（cmd/server + internal/api · 优雅停机 · -addr :8080 · 支持多实例扩容）</text>
 
     <!-- 节点 1：浏览器调试台 -->
     <rect x="14" y="48" width="136" height="392" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.6" />
@@ -57,23 +57,23 @@
     <!-- 节点 2：Gin /ws 升级入口 -->
     <rect x="208" y="48" width="154" height="64" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.5" />
     <text x="285" y="72" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Gin /ws 升级入口</text>
-    <text x="285" y="94" text-anchor="middle" font-size="11.5" fill="#64748b">校验 room/user · 101 升级</text>
+    <text x="285" y="94" text-anchor="middle" font-size="11.5" fill="#64748b">internal/api · 101 升级</text>
 
     <!-- 节点 3：Client 双协程 -->
     <rect x="208" y="136" width="154" height="154" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.6" />
     <rect x="208" y="136" width="154" height="28" rx="9" fill="#eff6ff" />
     <text x="285" y="155" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Client 双协程代理</text>
     <text x="285" y="182" text-anchor="middle" font-size="12" fill="#0f172a">ReadPump 独占读</text>
-    <text x="285" y="201" text-anchor="middle" font-size="11.5" fill="#64748b">限流 → 热缓存 → Publish</text>
+    <text x="285" y="201" text-anchor="middle" font-size="11" fill="#64748b">UUIDv7 → 限流 → 热存/MQ/Bus</text>
     <text x="285" y="224" text-anchor="middle" font-size="12" fill="#0f172a">WritePump 独占写</text>
     <text x="285" y="243" text-anchor="middle" font-size="11.5" fill="#64748b">54s Ping / sendNotice 单播</text>
     <text x="285" y="269" text-anchor="middle" font-size="11.5" fill="#7c3aed">send(256) + 失败降级本地</text>
 
     <!-- 节点 4：Gin /api/history -->
     <rect x="208" y="336" width="154" height="104" rx="9" fill="#ffffff" stroke="#0891b2" stroke-width="1.5" />
-    <text x="285" y="368" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">GET /api/history</text>
-    <text x="285" y="392" text-anchor="middle" font-size="11.5" fill="#64748b">校验 room_id / limit</text>
-    <text x="285" y="414" text-anchor="middle" font-size="11.5" fill="#64748b">json.RawMessage 零重编</text>
+    <text x="285" y="366" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">GET /api/history</text>
+    <text x="285" y="390" text-anchor="middle" font-size="11.5" fill="#64748b">FallbackHistoryReader</text>
+    <text x="285" y="412" text-anchor="middle" font-size="11" fill="#0891b2">Redis 未命中回源 MySQL</text>
 
     <!-- 节点 5：Hub 多房间总管 -->
     <rect x="410" y="48" width="160" height="104" rx="9" fill="#ffffff" stroke="#2563eb" stroke-width="1.7" />
@@ -81,7 +81,7 @@
     <text x="490" y="67" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Hub 多房间总管</text>
     <text x="490" y="92" text-anchor="middle" font-size="12" fill="#0f172a">RWMutex Double-Check</text>
     <text x="490" y="114" text-anchor="middle" font-size="12" fill="#0f172a">Join 空房竞态重试</text>
-    <text x="490" y="136" text-anchor="middle" font-size="11" fill="#64748b">注入 Saver/Limiter/Bus</text>
+    <text x="490" y="136" text-anchor="middle" font-size="10.5" fill="#64748b">注入 Saver/Limiter/Bus/MQ</text>
 
     <!-- 节点 6：Room 无锁事件循环 -->
     <rect x="410" y="176" width="160" height="114" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.7" />
@@ -94,11 +94,11 @@
 
     <!-- 节点 7：Go 隐式接口解耦层 -->
     <rect x="410" y="318" width="160" height="122" rx="9" fill="#ffffff" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="5 3" />
-    <text x="490" y="344" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Go 隐式接口解耦层</text>
-    <text x="490" y="368" text-anchor="middle" font-size="11.5" fill="#d97706">RateLimiter (Allow)</text>
-    <text x="490" y="388" text-anchor="middle" font-size="11.5" fill="#0891b2">HistorySaver / Reader</text>
-    <text x="490" y="408" text-anchor="middle" font-size="11.5" fill="#dc2626">MessageBus (Pub/Sub)</text>
-    <text x="490" y="428" text-anchor="middle" font-size="10.5" fill="#64748b">ws 零依赖 go-redis · 7 单测</text>
+    <text x="490" y="340" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Go 隐式接口解耦层</text>
+    <text x="490" y="361" text-anchor="middle" font-size="11" fill="#d97706">RateLimiter / EventPublisher</text>
+    <text x="490" y="381" text-anchor="middle" font-size="11" fill="#0891b2">HistorySaver / Reader</text>
+    <text x="490" y="401" text-anchor="middle" font-size="11" fill="#dc2626">MessageBus (Pub/Sub)</text>
+    <text x="490" y="424" text-anchor="middle" font-size="10.5" fill="#16a34a">零外部强耦合 · 14 项全绿单测</text>
 
     <!-- 节点 8：pprof 可观测 -->
     <rect x="610" y="48" width="142" height="78" rx="9" fill="#ffffff" stroke="#16a34a" stroke-width="1.5" />
@@ -154,13 +154,52 @@
     <text x="888" y="325" text-anchor="middle" font-size="10.5" fill="#64748b">danmaku:pubsub:room:{id}</text>
     <text x="888" y="346" text-anchor="middle" font-size="10.5" fill="#64748b">AOF 卷 · 256MB LRU</text>
 
-    <!-- 节点 14：待拼积木 -->
-    <rect x="810" y="372" width="156" height="68" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="5 3" />
-    <text x="888" y="392" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">下一步待拼（Day 6~14）</text>
-    <text x="888" y="411" text-anchor="middle" font-size="10.5" fill="#64748b">Day6: Kafka + MySQL 落盘</text>
-    <text x="888" y="428" text-anchor="middle" font-size="10.5" fill="#64748b">Day8: 100ms批量 + AC + 压测</text>
+    <!-- 节点 14：FallbackHistory 旁路回源 (5D) -->
+    <rect x="810" y="376" width="156" height="64" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.6" />
+    <text x="888" y="397" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Cache-Aside 回源</text>
+    <text x="888" y="415" text-anchor="middle" font-size="10.5" fill="#0891b2">Redis 未命中查 MySQL</text>
+    <text x="888" y="431" text-anchor="middle" font-size="10" fill="#64748b">顺手回填 Redis · 挂库降级</text>
 
-    <!-- 连接箭头 -->
+    <!-- ==================== 底部 Day 6~7 异步削峰持久化与独立消费链路 ==================== -->
+    <rect x="14" y="480" width="166" height="92" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="5 3" />
+    <text x="97" y="502" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">下一步（Day 8~14）</text>
+    <text x="97" y="523" text-anchor="middle" font-size="10.5" fill="#64748b">100ms 批量聚合广播</text>
+    <text x="97" y="541" text-anchor="middle" font-size="10.5" fill="#64748b">sync.Pool + AC 敏感词</text>
+    <text x="97" y="559" text-anchor="middle" font-size="10.5" fill="#64748b">cmd/bench 压测调优</text>
+
+    <!-- 节点 15：MQ Producer (5B) -->
+    <rect x="196" y="480" width="168" height="92" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="1.7" />
+    <rect x="196" y="480" width="168" height="24" rx="10" fill="#fffbeb" />
+    <text x="280" y="496" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">MQ Producer (5B)</text>
+    <text x="280" y="519" text-anchor="middle" font-size="11" fill="#0f172a">franz-go 异步 Produce</text>
+    <text x="280" y="537" text-anchor="middle" font-size="10.5" fill="#64748b">Key=room_id · 20ms Linger</text>
+    <text x="280" y="555" text-anchor="middle" font-size="10.5" fill="#d97706">AllISRAcks · 停机 Flush</text>
+
+    <!-- 节点 16：Docker Kafka 3.9 -->
+    <rect x="394" y="480" width="176" height="92" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="1.8" />
+    <rect x="394" y="480" width="176" height="24" rx="10" fill="#fffbeb" />
+    <text x="482" y="496" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Docker Kafka 3.9</text>
+    <text x="482" y="519" text-anchor="middle" font-size="11" fill="#16a34a">KRaft 单节点 (免 ZK)</text>
+    <text x="482" y="537" text-anchor="middle" font-size="10.5" fill="#0f172a">Topic: danmaku_events</text>
+    <text x="482" y="555" text-anchor="middle" font-size="10.5" fill="#64748b">3 分区保同房有序 · 削峰</text>
+
+    <!-- 节点 17：独立 Consumer 进程 (5D) -->
+    <rect x="600" y="480" width="180" height="92" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="1.8" />
+    <rect x="600" y="480" width="180" height="24" rx="10" fill="#f5f3ff" />
+    <text x="690" y="496" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">独立 Consumer (5D)</text>
+    <text x="690" y="519" text-anchor="middle" font-size="11" fill="#0f172a">cmd/consumer 独立进程</text>
+    <text x="690" y="537" text-anchor="middle" font-size="10.5" fill="#64748b">100条/500ms · 手动 Offset</text>
+    <text x="690" y="555" text-anchor="middle" font-size="10.5" fill="#7c3aed">宕机指数退避 · 优雅刷盘</text>
+
+    <!-- 节点 18：Docker MySQL 8.4 (5C) -->
+    <rect x="810" y="480" width="156" height="92" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.8" />
+    <rect x="810" y="480" width="156" height="24" rx="10" fill="#eff6ff" />
+    <text x="888" y="496" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Docker MySQL 8.4</text>
+    <text x="888" y="519" text-anchor="middle" font-size="11" fill="#16a34a">GORM · :3307 (healthy)</text>
+    <text x="888" y="537" text-anchor="middle" font-size="10.5" fill="#0f172a">INSERT IGNORE 幂等去重</text>
+    <text x="888" y="555" text-anchor="middle" font-size="10.5" fill="#64748b">uk_msg_id · 联合索引</text>
+
+    <!-- 连接箭头（上方原有零交叉部分） -->
     <path d="M 150 78 L 206 78" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-primary)" />
     <text x="178" y="71" text-anchor="middle" font-size="11" fill="#64748b">WS 握手</text>
 
@@ -222,5 +261,18 @@
     <text x="782" y="411" text-anchor="middle" font-size="10.5" fill="#64748b">Pub/Sub</text>
 
     <path d="M 888 142 L 888 128" fill="none" stroke="#dc2626" stroke-width="1.8" marker-start="url(#arrow-redis)" marker-end="url(#arrow-redis)" />
+
+    <!-- 底部 Day 6~7 连接箭头（零交叉走廊） -->
+    <path d="M 490 440 L 490 464 L 280 464 L 280 478" fill="none" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow-warn)" />
+    <text x="385" y="460" text-anchor="middle" font-size="10" fill="#d97706">PublishEvent (异步不阻塞)</text>
+
+    <path d="M 364 526 L 392 526" fill="none" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow-warn)" />
+    <path d="M 570 526 L 598 526" fill="none" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arrow-purple)" />
+    <path d="M 780 526 L 808 526" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-primary)" />
+
+    <!-- Cache-Aside 回源连线：Redis <-> FallbackHistory <-> MySQL -->
+    <path d="M 888 358 L 888 374" fill="none" stroke="#0891b2" stroke-width="1.6" stroke-dasharray="3 2" marker-start="url(#arrow-cyan)" marker-end="url(#arrow-cyan)" />
+    <path d="M 888 442 L 888 478" fill="none" stroke="#0891b2" stroke-width="1.7" stroke-dasharray="4 3" marker-start="url(#arrow-cyan)" marker-end="url(#arrow-cyan)" />
+    <text x="900" y="465" text-anchor="start" font-size="10" fill="#0891b2">回源查询</text>
   </g>
 </svg>

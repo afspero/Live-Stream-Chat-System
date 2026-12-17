@@ -192,7 +192,7 @@
       <div>
         <div class="title-row">
           <h1>Live-Stream-Chat-System 宏观分层架构图（5 层全貌）</h1>
-          <span class="stage-badge">L1 ~ L4 已落地（Day 1 ~ 4C）· L5 规划中</span>
+          <span class="stage-badge">L1 ~ L5 全链路已落地（Day 1 ~ 7）</span>
         </div>
         <div class="subtitle">从全局视角看清：用户/客户端、接入网关、Go 无状态集群、Redis 实时内存总线、Kafka + MySQL 持久落盘的层级关系</div>
       </div>
@@ -203,7 +203,7 @@
         <button data-flow="all" class="flow-btn active">全览 5 层架构</button>
         <button data-flow="crossnode" class="flow-btn">① 跨节点实时弹幕（:8080 ↔ :8081）</button>
         <button data-flow="guardhot" class="flow-btn">② 风控限流与热弹幕拉取</button>
-        <button data-flow="persist" class="flow-btn">③ 双路异步落盘（不经 Redis）</button>
+        <button data-flow="persist" class="flow-btn">③ 双路异步落盘 &amp; 未命中回源（Day 6~7）</button>
       </div>
       <span class="hint">点击顶部按钮高亮宏观链路 · 点击任意层级或组件查看职责与扩容方式</span>
     </div>
@@ -281,7 +281,7 @@
               stroke="color-mix(in srgb, var(--chart-4) 30%, transparent)" stroke-width="1.2" />
         <text x="28" y="242" font-size="12" font-weight="700" fill="var(--chart-4)">L3 服务集群层</text>
         <text x="28" y="260" font-size="11" fill="var(--muted-foreground)">Go 无状态节点</text>
-        <text x="28" y="278" font-size="10.5" fill="var(--chart-6)">✓ Day 1 ~ 4C</text>
+        <text x="28" y="278" font-size="10.5" fill="var(--chart-6)">✓ Day 1 ~ 7</text>
         <text x="28" y="295" font-size="10.5" fill="var(--muted-foreground)">可水平加机器</text>
 
         <g class="node-group" data-node="nodeA" data-flows="all crossnode guardhot persist">
@@ -289,8 +289,8 @@
                 fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.7" />
           <rect x="150" y="226" width="230" height="24" rx="9" fill="color-mix(in srgb, var(--chart-4) 14%, transparent)" />
           <text x="265" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Go 弹幕节点 A（:8080）</text>
-          <text x="265" y="266" text-anchor="middle" font-size="11.5" fill="var(--foreground)">持有本机连接：1001(张三) · 1002(王五)</text>
-          <text x="265" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Per-Room 无锁广播 · 慢客背压 · 心跳</text>
+          <text x="265" y="266" text-anchor="middle" font-size="11.5" fill="var(--foreground)">1001(张三) · 1002(王五) · UUID v7</text>
+          <text x="265" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Per-Room 无锁 · 背压 · 异步投 Kafka</text>
         </g>
 
         <g class="node-group" data-node="nodeB" data-flows="all crossnode guardhot">
@@ -299,7 +299,7 @@
           <rect x="415" y="226" width="230" height="24" rx="9" fill="color-mix(in srgb, var(--chart-4) 14%, transparent)" />
           <text x="530" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Go 弹幕节点 B（:8081）</text>
           <text x="530" y="266" text-anchor="middle" font-size="11.5" fill="var(--foreground)">持有本机连接：1001(李四)</text>
-          <text x="530" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">按需订阅 1001 频道 · 空房自动退订</text>
+          <text x="530" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">按需订阅 1001 · 优雅停机 Flush</text>
         </g>
 
         <g class="node-group" data-node="nodeN" data-flows="all crossnode">
@@ -338,40 +338,40 @@
           <text x="530" y="411" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Pub/Sub · danmaku:pubsub:room:{id}</text>
         </g>
 
-        <g class="node-group" data-node="redis_hot" data-flows="all guardhot">
+        <g class="node-group" data-node="redis_hot" data-flows="all guardhot persist">
           <rect class="node-box" x="670" y="368" width="224" height="60" rx="8"
                 fill="color-mix(in srgb, var(--chart-5) 10%, transparent)" stroke="var(--chart-5)" stroke-width="1.4" />
           <text x="782" y="391" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">热弹幕缓存（4A）</text>
-          <text x="782" y="411" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">List Pipeline · 最近 100 条热读</text>
+          <text x="782" y="411" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">List Pipeline · 未命中自动回源</text>
         </g>
 
-        <!-- ==================== L5：异步削峰与永久存储层 ==================== -->
+        <!-- ==================== L5：异步削峰与永久存储层（已落地 Day 6 ~ 7） ==================== -->
         <rect x="14" y="476" width="952" height="90" rx="12"
-              fill="color-mix(in srgb, var(--secondary) 45%, transparent)"
-              stroke="var(--border)" stroke-width="1.4" stroke-dasharray="6 4" />
+              fill="color-mix(in srgb, var(--chart-3) 7%, transparent)"
+              stroke="color-mix(in srgb, var(--chart-3) 35%, transparent)" stroke-width="1.4" />
         <text x="28" y="505" font-size="12" font-weight="700" fill="var(--chart-3)">L5 持久落盘层</text>
         <text x="28" y="523" font-size="11" fill="var(--muted-foreground)">全量永久归档</text>
-        <text x="28" y="542" font-size="10.5" fill="var(--chart-3)">⏳ Day 6 ~ 7</text>
+        <text x="28" y="542" font-size="10.5" fill="var(--chart-6)">✓ Day 6 ~ 7</text>
 
         <g class="node-group" data-node="kafka" data-flows="all persist">
           <rect class="node-box" x="150" y="492" width="220" height="58" rx="9"
-                fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.5" stroke-dasharray="5 3" />
-          <text x="260" y="515" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Kafka 削峰队列</text>
-          <text x="260" y="535" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">danmaku_events · 按 room 分区</text>
+                fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.7" />
+          <text x="260" y="515" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Kafka 3.9 削峰队列</text>
+          <text x="260" y="535" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">KRaft · danmaku_events (3分区)</text>
         </g>
 
         <g class="node-group" data-node="consumer" data-flows="all persist">
           <rect class="node-box" x="420" y="492" width="220" height="58" rx="9"
-                fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.5" stroke-dasharray="5 3" />
-          <text x="530" y="515" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">独立 Consumer 服务</text>
-          <text x="530" y="535" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">100 条 / 500ms 攒批 + 幂等去重</text>
+                fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.7" />
+          <text x="530" y="515" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">独立 Consumer 进程</text>
+          <text x="530" y="535" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">100条/500ms · 手动Offset · 退避</text>
         </g>
 
-        <g class="node-group" data-node="mysql" data-flows="all persist">
+        <g class="node-group" data-node="mysql" data-flows="all persist guardhot">
           <rect class="node-box" x="690" y="492" width="220" height="58" rx="9"
-                fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.5" stroke-dasharray="5 3" />
-          <text x="800" y="515" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">MySQL 8.0 永久账本</text>
-          <text x="800" y="535" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">danmaku_messages · 与 Redis 平行</text>
+                fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.7" />
+          <text x="800" y="515" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">MySQL 8.4 永久账本</text>
+          <text x="800" y="535" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">GORM · INSERT IGNORE 幂等</text>
         </g>
 
         <!-- ==================== 层间连接箭头（零交叉对称布局） ==================== -->
@@ -417,30 +417,35 @@
           <text x="805" y="335" font-size="10.5" fill="var(--muted-foreground)">跨服实时同步</text>
         </g>
 
-        <!-- L3 -> L5 左侧旁路直达 Kafka（明确标示：不经过 Redis，双路并行！） -->
+        <!-- L3 -> L5 左侧旁路直达 Kafka（已落地实线：不经过 Redis，双路并行！） -->
         <g class="flow-edge" data-flows="all persist">
-          <path d="M 150 265 L 122 265 L 122 521 L 148 521" fill="none" stroke="var(--chart-3)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-warn)" />
-          <text x="115" y="458" text-anchor="end" font-size="10.5" font-weight="600" fill="var(--chart-3)">异步投递</text>
+          <path d="M 150 265 L 122 265 L 122 521 L 148 521" fill="none" stroke="var(--chart-3)" stroke-width="1.9" marker-end="url(#arrow-warn)" />
+          <text x="115" y="458" text-anchor="end" font-size="10.5" font-weight="600" fill="var(--chart-3)">franz-go 异步</text>
           <text x="115" y="472" text-anchor="end" font-size="10" fill="var(--muted-foreground)">(不经 Redis)</text>
         </g>
 
         <!-- L5 内部：Kafka -> Consumer -> MySQL -->
         <g class="flow-edge" data-flows="all persist">
-          <path d="M 370 521 L 418 521" fill="none" stroke="var(--chart-3)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-warn)" />
+          <path d="M 370 521 L 418 521" fill="none" stroke="var(--chart-3)" stroke-width="1.9" marker-end="url(#arrow-warn)" />
           <text x="394" y="514" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground)">拉取</text>
         </g>
         <g class="flow-edge" data-flows="all persist">
-          <path d="M 640 521 L 688 521" fill="none" stroke="var(--chart-1)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-primary)" />
+          <path d="M 640 521 L 688 521" fill="none" stroke="var(--chart-1)" stroke-width="1.9" marker-end="url(#arrow-primary)" />
           <text x="664" y="514" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground)">批量写</text>
+        </g>
+        <!-- 右侧对称回源线：Redis 缓存未命中时回源 MySQL 并回填 -->
+        <g class="flow-edge" data-flows="all persist guardhot">
+          <path d="M 910 521 L 938 521 L 938 398 L 912 398" fill="none" stroke="var(--chart-5)" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#arrow-cyan)" />
+          <text x="945" y="462" text-anchor="middle" font-size="10" font-weight="600" fill="var(--chart-5)" writing-mode="tb">未命中回源</text>
         </g>
       </svg>
     </div>
 
     <div class="info-bar">
       <div class="info-main">
-        <span id="info-title" class="info-title">全览 5 层宏观架构</span>
+        <span id="info-title" class="info-title">全览 5 层宏观架构（L1 ~ L5 全部落地）</span>
         <span class="info-sep">·</span>
-        <span id="info-desc" class="info-desc">客户端只连 Go 服务节点，多台 Go 节点靠 Redis 共享限流/热缓存/跨服广播，未来由 Go 另走 Kafka 异步落盘 MySQL（Redis 与 MySQL 平行双路、互不直连）。</span>
+        <span id="info-desc" class="info-desc">客户端连 Go 集群，实时路走 Redis（限流/热缓存/Pub-Sub），持久路并行走 Kafka + 独立 Consumer 批量幂等落盘 MySQL，Redis 未命中自动回源 MySQL 并回填。</span>
       </div>
       <span id="info-file" class="info-file">L1 客户端 → L2 网关 → L3 Go 集群 → L4 Redis / L5 Kafka+MySQL</span>
     </div>
@@ -449,8 +454,8 @@
   <script>
     const flowMeta = {
       all: {
-        title: "全览 5 层宏观架构",
-        desc: "客户端只连 Go 服务节点，多台 Go 节点靠 Redis 共享限流/热缓存/跨服广播，未来由 Go 另走 Kafka 异步落盘 MySQL（Redis 与 MySQL 平行双路、互不直连）。",
+        title: "全览 5 层宏观架构（L1 ~ L5 全部落地）",
+        desc: "客户端连 Go 集群，实时路走 Redis（限流/热缓存/Pub-Sub），持久路并行走 Kafka + 独立 Consumer 批量幂等落盘 MySQL，Redis 未命中自动回源 MySQL 并回填。",
         file: "L1 客户端 → L2 网关 → L3 Go 集群 → L4 Redis / L5 Kafka+MySQL"
       },
       crossnode: {
@@ -464,9 +469,9 @@
         file: "guard/ratelimit.go · cache/history.go · main.go (/api/history)"
       },
       persist: {
-        title: "③ 双路异步削峰落盘架构（下一步 Day 6 ~ 7）",
-        desc: "Go 节点在走 Redis 实时链路的同时，另起异步分支把全量弹幕投进 Kafka（绝不经过 Redis 搬运），再由独立 Consumer 攒批幂等写入 MySQL，数据库宕机也不影响直播流畅飘屏。",
-        file: "规划中：internal/mq · cmd/consumer · internal/repo"
+        title: "③ 双路异步削峰落盘与未命中回源（已实现 Day 6 ~ 7）",
+        desc: "Go 节点生成 UUID v7 msg_id 后并行走 franz-go 异步发 Kafka（Key=room_id 保同房有序）；独立 cmd/consumer 满 100 条或 500ms 批量 INSERT IGNORE 写 MySQL，写成功才手动 Commit Offset，MySQL 宕机期间直播照常飘屏且恢复后不丢不重。",
+        file: "internal/mq · cmd/consumer · internal/repo · internal/api"
       }
     };
 
@@ -522,19 +527,19 @@
         file: "internal/cache/history.go"
       },
       kafka: {
-        title: "L5 · Kafka 异步削峰队列（Day 6~7）",
-        desc: "与 Redis 平行双路运行：按 room_id 作为 Partition Key 异步吸收突发写入洪峰，磁盘顺序写防消息丢失，彻底保护下游 MySQL。",
-        file: "待实现：internal/mq"
+        title: "L5 · Kafka 3.9 异步削峰队列（已实现 Day 6~7）",
+        desc: "KRaft 单节点免 ZooKeeper，默认 3 分区 danmaku_events；franz-go 异步 Produce（20ms Linger 微批 + AllISRAcks），以 room_id 为 Partition Key 保同房间有序。",
+        file: "internal/mq/producer.go · docker-compose.yml"
       },
       consumer: {
-        title: "L5 · 独立 Kafka Consumer 落盘服务（Day 6~7）",
-        desc: "独立进程消费 Kafka，按 100 条或 500ms 攒批写入 MySQL，并依靠 msg_id 唯一索引实现至少一次消费下的幂等去重。",
-        file: "待实现：cmd/consumer/main.go"
+        title: "L5 · 独立 Kafka Consumer 落盘进程（已实现 Day 6~7）",
+        desc: "独立进程 cmd/consumer 禁用自动提交 Offset，按 100 条或 500ms 批量落盘 MySQL，落盘成功才 Commit；MySQL 宕机时扣住 Offset 指数退避重试，退出时优雅 Flush。",
+        file: "cmd/consumer/main.go · internal/mq/consumer.go"
       },
       mysql: {
-        title: "L5 · MySQL 8.0 永久存储（Day 6~7）",
-        desc: "保存直播间有史以来全部弹幕（danmaku_messages 表，建有 idx_room_created 联合索引），支撑回放、审计与缓存未命中回源。",
-        file: "待实现：internal/repo"
+        title: "L5 · MySQL 8.4 永久账本（已实现 Day 6~7）",
+        desc: "GORM AutoMigrate 建表 danmaku_messages（自增主键 + uk_msg_id 唯一索引 + idx_room_created 联合索引），INSERT IGNORE 批量幂等落盘，并支撑 Redis 未命中回源。",
+        file: "internal/repo/mysql.go · internal/repo/danmaku.go"
       }
     };
 

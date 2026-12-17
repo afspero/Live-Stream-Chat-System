@@ -121,16 +121,59 @@
    - 用户发言限流：`danmaku:ratelimit:{user_id}`（Lua 滑动窗口 / 令牌桶，例如单用户每 3 秒最多发 5 条，原子执行无并发穿透）
    - 跨节点广播频道：`danmaku:pubsub:room:{room_id}`
 3. **三块积木顺序接入**
-   - [ ] **积木 4A — 热弹幕缓存 + `/api/history`**：发弹幕时异步/顺手写入 Redis List，提供 `GET /api/history?room_id=1001&limit=50` 供前端进房拉取最近历史弹幕。
-   - [ ] **积木 4B — Redis Lua 限流器（`internal/guard/ratelimit.go`）**：在 `handleMessage` 广播前调用 `Allow(ctx, userID)`，超频时拦截并只给该发送者返回限流提示（不广播给全房）。
-   - [ ] **积木 4C — Redis Pub/Sub 跨节点广播（`internal/cache/pubsub.go`）**：
+   - [x] **积木 4A — 热弹幕缓存 + `/api/history`**：发弹幕时异步/顺手写入 Redis List，提供 `GET /api/history?room_id=1001&limit=50` 供前端进房拉取最近历史弹幕。
+   - [x] **积木 4B — Redis Lua 限流器（`internal/guard/ratelimit.go`）**：在 `handleMessage` 广播前调用 `Allow(ctx, userID)`，超频时拦截并只给该发送者返回限流提示（不广播给全房）。
+   - [x] **积木 4C — Redis Pub/Sub 跨节点广播（`internal/cache/pubsub.go`）**：
      - 房间有本地客户端时，节点订阅 `danmaku:pubsub:room:{room_id}`；房间空置回收时取消订阅（防订阅泄漏）。
      - 收到合规弹幕后，只 `Publish` 到 Redis 频道，由订阅回调收到后再调本地 `room.Broadcast(payload)`（避免同节点重复广播两次）。
 
 ### 验收标准
 
-- [ ] Docker 成功拉起 Redis，服务启动时自动 `PING` 校验连通性。
-- [ ] **热弹幕验收**：发几条弹幕后刷新页面或请求 `GET /api/history?room_id=1001`，能按时间顺序看到历史弹幕。
-- [ ] **限流验收**：在页面点「连发 10 条」，前 N 条正常广播，超频部分被拦截且不广播给其他人。
-- [ ] **跨节点验收**：同时启动 `:8080` 和 `:8081` 两个服务实例，浏览器 A 连 `:8080` 房间 `1001`、浏览器 B 连 `:8081` 房间 `1001`，A 发弹幕 B 毫秒级收到！
-- [ ] 补齐单元测试与 `DEVLOG.md` 记录，提交 `git commit`。
+- [x] Docker 成功拉起 Redis，服务启动时自动 `PING` 校验连通性。
+- [x] **热弹幕验收**：发几条弹幕后刷新页面或请求 `GET /api/history?room_id=1001`，能按时间顺序看到历史弹幕。
+- [x] **限流验收**：在页面点「连发 10 条」，前 N 条正常广播，超频部分被拦截且不广播给其他人。
+- [x] **跨节点验收**：同时启动 `:8080` 和 `:8081` 两个服务实例，浏览器 A 连 `:8080` 房间 `1001`、浏览器 B 连 `:8081` 房间 `1001`，A 发弹幕 B 毫秒级收到！
+- [ ] 补齐 `DEVLOG.md` 记录（代码与单测已提交 `87f1c13`）。
+
+---
+
+## Day 6~7：Docker 起 Kafka + MySQL（`franz-go` 异步削峰 + `GORM` 批量幂等落库）
+
+**目标**：解耦「实时弹幕广播」与「MySQL 持久化」——数据库抖动或宕机时弹幕收发完全不受影响，恢复后积压弹幕自动落盘且**不丢、不重**。
+
+**技术选型**：
+- Kafka：`apache/kafka:3.9.0`（KRaft 单节点，免 ZooKeeper）+ `github.com/twmb/franz-go/pkg/kgo`
+- MySQL：`mysql:8.4` + `gorm.io/gorm` + `gorm.io/driver/mysql` + `gorm.io/gorm/clause`（`OnConflict{DoNothing: true}` 生成 `INSERT IGNORE` / 冲突忽略）
+
+### 四块积木顺序接入
+
+- [x] **积木 5A — 基础设施与依赖就绪**
+  - `docker-compose.yml` 追加 `mysql:8.4`（宿主机端口 `3307`）+ `apache/kafka:3.9.0`（3 分区 `danmaku_events`）。
+  - 安装 Go 依赖：`github.com/twmb/franz-go/pkg/kgo`、`gorm.io/gorm`、`gorm.io/driver/mysql`、`github.com/google/uuid`。
+- [x] **积木 5B — 消息唯一 ID（`internal/ws/message.go`）+ Kafka Producer（`internal/mq/producer.go`）**
+  - `ws.Message` 新增 `MsgID string`（服务端统一生成 UUID v7，防伪造，作为全链路幂等键）。
+  - 封装 `mq.Producer`（基于 `kgo.Client`）：调用 `Produce` **异步非阻塞**发送至 `danmaku_events`，以 `room_id` 字符串作为 `Record.Key` 保证同房间落入同一分区（分区内有序）。
+  - 通过 `EventPublisher` 接口注入 `ws.Hub`，合规弹幕在 `Publish` 的同时异步投递 Kafka，MQ 抖动只记错误日志绝不阻塞广播；服务退出时优雅 `Flush` + `Close`。
+- [x] **积木 5C — MySQL Model 与批量幂等仓储（`internal/repo/danmaku.go`）**
+  - 定义 `DanmakuRecord` GORM Model，表名 `danmaku_messages`：
+    - `ID` (`BIGINT PK AutoIncrement`)、`MsgID` (`VARCHAR(64) UNIQUE`)、`RoomID`、`UserID`、`Content`、`Color`、`CreatedAt` (`DATETIME(3)`)
+    - 联合索引：`idx_room_created (room_id, created_at DESC)`
+  - 启动时执行 `AutoMigrate` + 配置连接池（`MaxOpenConns=50` / `MaxIdleConns=10` / `ConnMaxLifetime=30m`）。
+  - 提供 `BatchInsertIgnore(ctx, records)`：用 `clause.OnConflict{Columns: []clause.Column{{Name: "msg_id"}}, DoNothing: true}` 实现单条 SQL 批量幂等写入。
+- [x] **积木 5D — 独立消费端（`cmd/consumer/main.go`）+ 优雅关闭 + Redis 未命中回源 MySQL**
+  - 基于 `franz-go` 消费组（`ConsumerGroup("danmaku-mysql-writer")` + `DisableAutoCommit()` 手动提交 Offset）。
+  - 维护内存批次缓冲：攒满 **100 条** 或距离首批到达满 **500ms** 触发一次 `BatchInsertIgnore`，落库成功后调用 `CommitUncommittedOffsets`（至少一次消费 + `msg_id` 唯一索引 = 最终精确一次）。
+  - MySQL 写入失败时**不提交 Offset**，做指数退避重试，等 MySQL 恢复后自动续写。
+  - 监听 `SIGINT/SIGTERM`：停止拉取、flush 缓冲区剩余消息并提交 Offset 后再退出。
+  - `/api/history` 已通过 `FallbackHistoryReader` 支持 Redis 未命中时回源 MySQL 并回填缓存。
+
+### 验收标准
+
+- [ ] `docker compose ps` 显示 `redis`、`mysql`、`kafka` 全部 `healthy`。
+- [ ] **正常链路验收**：同时启动 `cmd/server` 和 `cmd/consumer`，页面发几条弹幕，查 MySQL `danmaku_messages` 表能看到对应记录且 `msg_id` 唯一。
+- [ ] **削峰与故障演练验收（核心！）**：
+  1. 执行 `docker compose stop mysql` 模拟数据库宕机；
+  2. 在直播间继续狂发 20 条弹幕，确认前端实时收发完全流畅不报错；
+  3. 执行 `docker compose start mysql` 恢复数据库；
+  4. 等待数秒查库，确认宕机期间发出的 20 条弹幕全部自动落库，**无丢失、无重复**。
+- [ ] 补齐 Producer/Consumer/Repo 单元测试（含幂等去重测试）与 `DEVLOG.md` 记录，提交 `git commit`。

@@ -8,11 +8,12 @@ import (
 // Hub 负责管理全服所有活跃直播间（roomID -> *Room）
 // 包含 sync.RWMutex，因此所有方法必须使用指针接收者 (*Hub)，禁止值拷贝
 type Hub struct {
-	mu           sync.RWMutex    // 读写锁：高频查房间并发走 RLock，仅建房/删房时走 Lock
-	rooms        map[int64]*Room // 活跃房间表
-	HistorySaver HistorySaver
-	RateLimiter  RateLimiter
-	MessageBus   MessageBus
+	mu             sync.RWMutex    // 读写锁：高频查房间并发走 RLock，仅建房/删房时走 Lock
+	rooms          map[int64]*Room // 活跃房间表
+	HistorySaver   HistorySaver
+	RateLimiter    RateLimiter
+	MessageBus     MessageBus
+	EventPublisher EventPublisher
 }
 
 type HistorySaver interface {
@@ -26,6 +27,11 @@ type RateLimiter interface {
 type MessageBus interface {
 	Publish(ctx context.Context, roomID int64, payload []byte) error
 	Subscribe(ctx context.Context, roomID int64, onMsg func([]byte)) error
+}
+
+// EventPublisher 抽象异步消息队列生产者（Kafka），用于将合规弹幕削峰落盘
+type EventPublisher interface {
+	PublishEvent(ctx context.Context, roomID int64, payload []byte) error
 }
 
 // NewHub 创建全局房间管理器
@@ -68,6 +74,7 @@ func (h *Hub) Join(roomID int64, c *Client) *Room {
 	c.HistorySaver = h.GetHistorySaver()
 	c.RateLimiter = h.GetRateLimiter()
 	c.MessageBus = h.GetMessageBus()
+	c.EventPublisher = h.GetEventPublisher()
 	for {
 		room := h.GetOrCreateRoom(roomID)
 		c.Room = room
@@ -122,6 +129,18 @@ func (h *Hub) GetMessageBus() MessageBus {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.MessageBus
+}
+
+func (h *Hub) SetEventPublisher(pub EventPublisher) {
+	h.mu.Lock()
+	h.EventPublisher = pub
+	h.mu.Unlock()
+}
+
+func (h *Hub) GetEventPublisher() EventPublisher {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.EventPublisher
 }
 
 // RoomCount 返回当前活跃房间总数（用于监控与测试验证空房间回收）
