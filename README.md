@@ -24,6 +24,17 @@
 
 ---
 
+## 界面展示
+
+> **B站 × Apple 极简白昼风格直播弹幕室**（纯单文件零构建依赖，[web/index.html](./web/index.html) 开箱即用）
+
+![LiveHouse 直播弹幕室界面展示](./docs/ui_preview.svg)
+
+- **大厂直播间沉浸体验**：分段式多房间快速切换、防重叠多轨道弹幕飘屏（支持开关 / 透明度 / 字号调节）、自己弹幕高亮边框、限流顶部磨砂 Toast 提示。
+- **全链路能力联动**：进房自动调 `GET /api/history` 加载历史弹幕并展示 Redis/MySQL 分割线；实时计算端到端 RTT 延迟与吞吐速率；支持一键「⚡ 连发 10 条（测 Lua 限流）」、切换「🛠️ 帧日志」与直达 `pprof`。
+
+---
+
 ## 系统架构
 
 ### 1. 宏观 5 层架构全貌（L1 ~ L5 全部落地）
@@ -209,10 +220,11 @@ Live-Stream-Chat-System/
 │       ├── danmaku.go                 # danmaku_messages 表模型、批量 INSERT IGNORE 与回源查询
 │       └── danmaku_test.go            # 协议与持久化模型转换单测
 ├── docs/
+│   ├── ui_preview.svg                 # GitHub 首页直出白昼直播间界面展示矢量图
 │   ├── macro_architecture.svg         # GitHub 首页直出宏观 5 层架构矢量图
 │   └── architecture_diagram.svg       # GitHub 首页直出微观流程架构矢量图
 ├── web/
-│   └── index.html                     # 可视化飘屏与消息帧日志调试台
+│   └── index.html                     # B站 × Apple 极简白昼风格实时直播弹幕室
 ├── macro_architecture.html            # 本地/在线交互式宏观分层架构图
 ├── architecture_diagram.html          # 本地/在线交互式微观流程架构图
 ├── docker-compose.yml                 # 一键启动 Redis 7 + MySQL 8.4 + Kafka 3.9 (KRaft)
