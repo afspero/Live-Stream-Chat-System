@@ -22,9 +22,9 @@
 
   <!-- 标题栏 -->
   <text x="20" y="30" font-size="16" font-weight="700" fill="#0f172a">Live-Stream-Chat-System 宏观分层架构图（5 层全貌）</text>
-  <rect x="430" y="13" width="224" height="22" rx="11" fill="#dcfce7" stroke="#86efac" stroke-width="1" />
-  <text x="542" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="#15803d">L1 ~ L5 全链路已落地 (Day 1 ~ 7)</text>
-  <text x="20" y="48" font-size="11.5" fill="#64748b">客户端 → 接入网关 → Go 无状态服务集群 → Redis 7 实时总线层 / Kafka 3.9 + Consumer + MySQL 8.4 平行落盘层</text>
+  <rect x="430" y="13" width="248" height="22" rx="11" fill="#dcfce7" stroke="#86efac" stroke-width="1" />
+  <text x="554" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="#15803d">L1 ~ L5 全链路封版 (Day 1 ~ 14)</text>
+  <text x="20" y="48" font-size="11.5" fill="#64748b">客户端 → 网关 → Go 集群（AC 脱敏 + 100ms 批量 + sync.Pool）→ Redis 7 实时总线 / Kafka 3.9 + Consumer + MySQL 8.4</text>
   <line x1="16" y1="58" x2="964" y2="58" stroke="#e2e8f0" stroke-width="1" />
 
   <g transform="translate(0, 56)">
@@ -58,26 +58,26 @@
     <rect x="14" y="212" width="952" height="106" rx="12" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1.2" />
     <text x="28" y="242" font-size="12" font-weight="700" fill="#7c3aed">L3 服务集群层</text>
     <text x="28" y="260" font-size="11" fill="#64748b">Go 无状态节点</text>
-    <text x="28" y="278" font-size="10.5" fill="#16a34a">✓ Day 1 ~ 7</text>
+    <text x="28" y="278" font-size="10.5" fill="#16a34a">✓ Day 1 ~ 14</text>
     <text x="28" y="295" font-size="10.5" fill="#64748b">可水平加机器</text>
 
     <rect x="150" y="226" width="230" height="78" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.7" />
     <rect x="150" y="226" width="230" height="24" rx="9" fill="#ede9fe" />
     <text x="265" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Go 弹幕节点 A（:8080）</text>
-    <text x="265" y="266" text-anchor="middle" font-size="11.5" fill="#0f172a">1001(张三) · 1002(王五) · UUID v7</text>
-    <text x="265" y="287" text-anchor="middle" font-size="11" fill="#64748b">Per-Room 无锁 · 背压 · 异步投 Kafka</text>
+    <text x="265" y="266" text-anchor="middle" font-size="11.5" fill="#0f172a">1001(张三) · 1002(王五) · AC脱敏</text>
+    <text x="265" y="287" text-anchor="middle" font-size="11" fill="#64748b">100ms 批量 · sync.Pool · 异步 Kafka</text>
 
     <rect x="415" y="226" width="230" height="78" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.7" />
     <rect x="415" y="226" width="230" height="24" rx="9" fill="#ede9fe" />
     <text x="530" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Go 弹幕节点 B（:8081）</text>
     <text x="530" y="266" text-anchor="middle" font-size="11.5" fill="#0f172a">持有本机连接：1001(李四)</text>
-    <text x="530" y="287" text-anchor="middle" font-size="11" fill="#64748b">按需订阅 1001 · 优雅停机 Flush</text>
+    <text x="530" y="287" text-anchor="middle" font-size="11" fill="#64748b">按需订阅 · 100ms 聚合 · 优雅 Flush</text>
 
     <rect x="680" y="226" width="230" height="78" rx="9" fill="#faf5ff" stroke="#7c3aed" stroke-width="1.4" stroke-dasharray="5 3" />
     <rect x="680" y="226" width="230" height="24" rx="9" fill="#f1f5f9" />
     <text x="795" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Go 弹幕节点 N（水平扩容）</text>
     <text x="795" y="266" text-anchor="middle" font-size="11.5" fill="#64748b">接入层无状态 · 流量翻倍直接加节点</text>
-    <text x="795" y="287" text-anchor="middle" font-size="11" fill="#64748b">共用 Redis / Kafka · 独立 Producer</text>
+    <text x="795" y="287" text-anchor="middle" font-size="11" fill="#16a34a">单机实测 195.6万 msg/s · P99=73ms</text>
 
     <!-- L4 Redis 实时内存层 -->
     <rect x="14" y="346" width="952" height="104" rx="12" fill="#fef2f2" stroke="#fecaca" stroke-width="1.4" />

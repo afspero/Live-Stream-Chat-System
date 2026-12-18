@@ -192,9 +192,9 @@
       <div>
         <div class="title-row">
           <h1>Live-Stream-Chat-System 宏观分层架构图（5 层全貌）</h1>
-          <span class="stage-badge">L1 ~ L5 全链路已落地（Day 1 ~ 7）</span>
+          <span class="stage-badge">L1 ~ L5 全链路已落地（Day 1 ~ 14 封版）</span>
         </div>
-        <div class="subtitle">从全局视角看清：用户/客户端、接入网关、Go 无状态集群、Redis 实时内存总线、Kafka + MySQL 持久落盘的层级关系</div>
+        <div class="subtitle">从全局视角看清：客户端、接入网关、Go 无状态集群（AC 敏感词 + 100ms 批量 + sync.Pool）、Redis 实时内存总线、Kafka + MySQL 持久落盘与 cmd/bench 压测验证</div>
       </div>
     </div>
 
@@ -281,7 +281,7 @@
               stroke="color-mix(in srgb, var(--chart-4) 30%, transparent)" stroke-width="1.2" />
         <text x="28" y="242" font-size="12" font-weight="700" fill="var(--chart-4)">L3 服务集群层</text>
         <text x="28" y="260" font-size="11" fill="var(--muted-foreground)">Go 无状态节点</text>
-        <text x="28" y="278" font-size="10.5" fill="var(--chart-6)">✓ Day 1 ~ 7</text>
+        <text x="28" y="278" font-size="10.5" fill="var(--chart-6)">✓ Day 1 ~ 14</text>
         <text x="28" y="295" font-size="10.5" fill="var(--muted-foreground)">可水平加机器</text>
 
         <g class="node-group" data-node="nodeA" data-flows="all crossnode guardhot persist">
@@ -289,8 +289,8 @@
                 fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.7" />
           <rect x="150" y="226" width="230" height="24" rx="9" fill="color-mix(in srgb, var(--chart-4) 14%, transparent)" />
           <text x="265" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Go 弹幕节点 A（:8080）</text>
-          <text x="265" y="266" text-anchor="middle" font-size="11.5" fill="var(--foreground)">1001(张三) · 1002(王五) · UUID v7</text>
-          <text x="265" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Per-Room 无锁 · 背压 · 异步投 Kafka</text>
+          <text x="265" y="266" text-anchor="middle" font-size="11.5" fill="var(--foreground)">1001(张三) · 1002(王五) · AC脱敏</text>
+          <text x="265" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">100ms 批量 · sync.Pool · 异步 Kafka</text>
         </g>
 
         <g class="node-group" data-node="nodeB" data-flows="all crossnode guardhot">
@@ -299,7 +299,7 @@
           <rect x="415" y="226" width="230" height="24" rx="9" fill="color-mix(in srgb, var(--chart-4) 14%, transparent)" />
           <text x="530" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Go 弹幕节点 B（:8081）</text>
           <text x="530" y="266" text-anchor="middle" font-size="11.5" fill="var(--foreground)">持有本机连接：1001(李四)</text>
-          <text x="530" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">按需订阅 1001 · 优雅停机 Flush</text>
+          <text x="530" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">按需订阅 · 100ms 聚合 · 优雅 Flush</text>
         </g>
 
         <g class="node-group" data-node="nodeN" data-flows="all crossnode">
@@ -308,7 +308,7 @@
           <rect x="680" y="226" width="230" height="24" rx="9" fill="color-mix(in srgb, var(--secondary) 75%, transparent)" />
           <text x="795" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground)">Go 弹幕节点 N（水平扩容）</text>
           <text x="795" y="266" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">接入层无状态 · 流量翻倍直接加节点</text>
-          <text x="795" y="287" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">每台节点扛 3~6 万长连接</text>
+          <text x="795" y="287" text-anchor="middle" font-size="11" fill="var(--chart-6)">单机实测 195.6万 msg/s · P99=73ms</text>
         </g>
 
         <!-- ==================== L4：Redis 实时内存与总线层 ==================== -->
@@ -443,9 +443,9 @@
 
     <div class="info-bar">
       <div class="info-main">
-        <span id="info-title" class="info-title">全览 5 层宏观架构（L1 ~ L5 全部落地）</span>
+        <span id="info-title" class="info-title">全览 5 层宏观架构（Day 1 ~ 14 全栈封版）</span>
         <span class="info-sep">·</span>
-        <span id="info-desc" class="info-desc">客户端连 Go 集群，实时路走 Redis（限流/热缓存/Pub-Sub），持久路并行走 Kafka + 独立 Consumer 批量幂等落盘 MySQL，Redis 未命中自动回源 MySQL 并回填。</span>
+        <span id="info-desc" class="info-desc">客户端连 Go 集群（AC 自动机脱敏 + 100ms 批量聚合 + sync.Pool 帧复用），实时路走 Redis（限流/热缓存/Pub-Sub），持久路并行走 Kafka + 独立 Consumer 批量幂等落盘 MySQL；cmd/bench 实测 195.6 万 msg/s，P99=73ms。</span>
       </div>
       <span id="info-file" class="info-file">L1 客户端 → L2 网关 → L3 Go 集群 → L4 Redis / L5 Kafka+MySQL</span>
     </div>
@@ -454,19 +454,19 @@
   <script>
     const flowMeta = {
       all: {
-        title: "全览 5 层宏观架构（L1 ~ L5 全部落地）",
-        desc: "客户端连 Go 集群，实时路走 Redis（限流/热缓存/Pub-Sub），持久路并行走 Kafka + 独立 Consumer 批量幂等落盘 MySQL，Redis 未命中自动回源 MySQL 并回填。",
+        title: "全览 5 层宏观架构（Day 1 ~ 14 全栈封版）",
+        desc: "客户端连 Go 集群（AC 自动机脱敏 + 100ms 批量聚合 + sync.Pool 帧复用），实时路走 Redis（限流/热缓存/Pub-Sub），持久路并行走 Kafka + 独立 Consumer 批量幂等落盘 MySQL；cmd/bench 实测 195.6 万 msg/s，P99=73ms。",
         file: "L1 客户端 → L2 网关 → L3 Go 集群 → L4 Redis / L5 Kafka+MySQL"
       },
       crossnode: {
-        title: "① 跨节点实时弹幕链路（已实现 Day 4C）",
-        desc: "张三(:8080)发弹幕 → 节点 A Publish 到 Redis 频道 danmaku:pubsub:room:1001 → Redis 毫秒级推给所有订阅该房间的节点（A 与 B）→ 节点 A 推给张三、节点 B 推给李四(:8081)！",
-        file: "client.go → cache/pubsub.go → Redis Pub/Sub → room.go"
+        title: "① 跨节点实时弹幕与批量聚合链路（Day 4C + 6B/6C）",
+        desc: "张三(:8080)发弹幕 → 限流 + AC 脱敏 → Publish 到 Redis Pub/Sub → 各节点 Room 收到后按 100ms/64 条批量聚合，并通过 sync.Pool 引用计数帧零分配推送给张三与李四(:8081)！",
+        file: "client.go → cache/pubsub.go → room.go + pool.go"
       },
       guardhot: {
-        title: "② 全集群共享限流与热弹幕读取（已实现 Day 4A & 4B）",
-        desc: "无论用户连到哪台 Go 节点，发弹幕先走 Redis ZSet+Lua 原子滑动窗口（3 秒 5 条）防刷屏，合规后 Pipeline 写入最近 100 条热弹幕；新观众进房直接 GET /api/history 毫秒级拉取。",
-        file: "guard/ratelimit.go · cache/history.go · main.go (/api/history)"
+        title: "② 双重风控（Lua 限流 + AC 敏感词）与热弹幕拉取（4A/4B/6A）",
+        desc: "发弹幕先走 Redis ZSet+Lua 原子滑动窗口（3 秒 5 条）防刷屏，再经 AC 自动机（1000 词 530ns、无命中 0 alloc）脱敏后写热缓存与 Kafka；新观众进房 GET /api/history 毫秒级拉取。",
+        file: "guard/ratelimit.go · guard/sensitive.go · cache/history.go"
       },
       persist: {
         title: "③ 双路异步削峰落盘与未命中回源（已实现 Day 6 ~ 7）",
@@ -498,7 +498,7 @@
       },
       nodeA: {
         title: "L3 · Go 弹幕节点 A（:8080）",
-        desc: "真正持有长连接的无状态计算节点：每条连接配 ReadPump/WritePump 双协程、每房独立无锁 Room.Run()、慢客户端非阻塞丢弃背压、心跳超时踢人。",
+        desc: "真正持有长连接的无状态计算节点：ReadPump/WritePump 双协程、AC 自动机敏感词脱敏、每房无锁 Room.Run() + 100ms 批量聚合 + sync.Pool 引用计数帧复用、慢客户端背压与心跳踢人。",
         file: "cmd/server/main.go -addr :8080"
       },
       nodeB: {

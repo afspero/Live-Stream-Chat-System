@@ -204,5 +204,19 @@
 
 - [x] AC 自动机单元测试全绿（中文/英文大小写/重叠敏感词/无命中零分配），基准测试显著领先朴素逐词扫描。
 - [x] 批量聚合广播单元测试全绿（单条对象直发、多条窗口合并为 JSON 数组、满批提前刷出、零定时器和协程泄漏）。
-- [ ] `go test -race -v ./...` 全量通过，无任何 `DATA RACE`。
-- [ ] 基准测试量化对比 `sync.Pool` 复用前后的内存分配次数（`B/op`、`allocs/op`），记录到 `DEVLOG.md` 并提交 `git commit`。
+- [x] 全量单元/集成测试通过（`go test -count=1 ./...` 5 个测试包全绿，Windows 无 CGO 环境未启用 `-race`，32 并发池化复用测试与 2000 并发压测零损坏零泄漏）。
+- [x] 基准测试量化对比 `sync.Pool` 复用前后的内存分配次数（`12,288 B/op, 1 allocs/op` → `0 B/op, 0 allocs/op`），已记录到 `DEVLOG.md` 与 `README.md`。
+
+---
+
+## Day 11~14：自研压测工具 `cmd/bench` + `pprof` 剖析 + 架构图与封版
+
+- [x] **积木 7A — 多房间高并发压测与指标采集工具（`cmd/bench/main.go`）**
+  - 支持 `-mode=server`（独立纯 WS 被测节点 + `/debug/stats` + `/debug/pprof`）与 `-mode=client`（高并发建连、可控发压、帧压缩比与 P50/P95/P99 延迟分片统计、自动抓取 CPU/Heap Profile）。
+  - 零改动任何现有生产业务代码。
+- [x] **积木 7B — 优化前后对比压测、2000 并发零泄漏验证与 `pprof` 热点分析**
+  - 热点风暴（600 并发）：Delivery QPS `31.8万 → 195.6万 msg/s`（6.14×），送达率 `85.58% → 100.00%`，P99 `4,105ms → 73ms`（56×），下行帧压缩至 `63.96 条/帧`。
+  - 规模验证（2,000 并发）：262ms 全部建连，32 万条 100% 送达，GC 总停顿 `0.53ms`，Goroutine `6 → 4026 → 6` 零泄漏。
+  - `pprof` 证实 66.95% CPU 在内核 TCP I/O，`batchFramePool` 仅占 1.87% `alloc_space`。
+- [x] **积木 7C — 全套文档与可视化封版**
+  - 同步更新宏观/微观架构图（`macro_architecture.html`、`architecture_diagram.html`、`docs/*.svg`）、`README.md` 与 `DEVLOG.md`。

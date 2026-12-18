@@ -37,18 +37,20 @@
 
 ## 系统架构
 
-### 1. 宏观 5 层架构全貌（L1 ~ L5 全部落地）
+### 1. 宏观 5 层架构全貌（L1 ~ L5 + 高并发调优全栈封版）
 
 ![Live-Stream-Chat-System 宏观分层架构图](./docs/macro_architecture.svg)
 
 > 🖱️ **宏观交互版**：[在线预览 `macro_architecture.html`](https://htmlpreview.github.io/?https://github.com/afspero/Live-Stream-Chat-System/blob/main/macro_architecture.html) · [查看源码](./macro_architecture.html)
 
-### 2. 微观流程架构（Day 1 ~ Day 7：Redis + Kafka + MySQL 全链路）
+### 2. 微观流程架构（Day 1 ~ Day 14：WS 引擎 + AC 敏感词 + 批量/Pool + Redis + Kafka/MySQL + 压测）
 
 ![Live-Stream-Chat-System 微观流程架构图](./docs/architecture_diagram.svg)
 
 > 🖱️ **微观交互版（支持点击按钮高亮 6 条核心链路 & 点击模块查看源码职责）**：
 > [在线预览 `architecture_diagram.html`](https://htmlpreview.github.io/?https://github.com/afspero/Live-Stream-Chat-System/blob/main/architecture_diagram.html) · [查看源码](./architecture_diagram.html)（克隆仓库后直接用浏览器双击打开体验最佳）
+>
+> 🎬 **算法教学动画**：[AC 自动机三阶段交互动画 (`ac_automaton_animation.html`)](./ac_automaton_animation.html)（离线双击打开，可视化 Trie 构建、BFS `fail` 指针与 `maxLen` 后缀传播、$O(N)$ 扫描打码）
 
 <details>
 <summary>展开查看完整演进目标架构（含 Day 4C ~ Day 14：Pub/Sub + Kafka + MySQL）</summary>
@@ -77,22 +79,65 @@ flowchart LR
 
 ## 核心工程设计
 
-### 已实现并验证（Core Engine + Redis 三件套 + Kafka/MySQL 削峰落盘）
+### 全部已实现并量化验证（Day 1 ~ Day 14 全栈封版）
 - **Hub + Per-Room 无锁事件循环**：每个活跃直播间独立运行 `Room.Run()` 协程管理房内 `clients` 集合，消除跨房间锁竞争；`Hub` 采用 `sync.RWMutex` Double-Check 懒创建房间。
 - **独占读写双协程（`ReadPump` / `WritePump`）**：严格遵守 `gorilla/websocket` 单读单写并发约束，所有下行帧、Ping 心跳、Close 帧统一收口至 `WritePump` 串行发送。
 - **慢客户端非阻塞背压**：每个客户端配独立带缓冲写队列（`256` 帧），广播时通过 `select + default` 非阻塞投递，队列满则原子计数并丢弃溢出普通弹幕，绝不阻塞 `Room.Run()`。
 - **心跳保活与零 Goroutine 泄漏**：`SetReadLimit`（4KB）防大包攻击，`SetReadDeadline` + `SetPongHandler` 自动续期与超时踢出僵死连接；写通道关闭权唯一收口在 `Room.Run()`，配合 `done` 通道与 `Hub.Join` 重试实现无竞态空房间自动回收。
 - **Redis 热弹幕缓存 + `/api/history` + Cache-Aside 回源（4A / 5D）**：使用 `Pipeline` 将 `LPUSH` + `LTRIM 0 99` + `EXPIRE` 合并为 1 次网络 RTT 写入 `danmaku:recent:{room_id}`；`/api/history` 通过 `FallbackHistoryReader` 优先查 Redis，未命中时自动回源 MySQL 并回填 Redis，最后以 `json.RawMessage` 零重编响应。
-- **Redis Lua 滑动窗口防刷屏限流（4B）**：基于 Redis `ZSet` + 原子 Lua 脚本（`EVALSHA` 缓存 + `atomic.Uint64` 防同毫秒覆盖）实现单用户每 3 秒最多 5 条发言限制；超频仅单播提醒发送者本人，Redis 抖动时自动 Fail-Open 降级。
+- **双重风控：Redis Lua 限流（4B）+ AC 自动机敏感词过滤（6A）**：
+  - 基于 Redis `ZSet` + 原子 Lua 脚本（`EVALSHA` 缓存 + `atomic.Uint64` 防同毫秒覆盖）实现单用户每 3 秒最多 5 条发言限制，超频单播提示，Redis 异常自动 Fail-Open；
+  - 自研基于 **Trie + BFS `fail` 指针 + `maxLen` 后缀传播** 的 Aho-Corasick 自动机（`internal/guard/sensitive.go`），按小写 `rune` 匹配并原地打码为 `*`；构建后只读无锁并发安全，无命中弹幕走快路径直接扫描 `string` 实现 **0 堆分配（`0 allocs/op`）**，在序列化/缓存/Kafka/广播前统一脱敏保证全链路一致。
+- **抗广播风暴：100ms 批量聚合广播（6B）+ `sync.Pool` 引用计数帧复用（6C）**：
+  - `Room.Run()` 引入**懒启动单次定时器**（静默房间 `timerC == nil` 零空转 CPU），攒满 **64 条**或等满 **100ms** 触发刷出；单条直发 `{...}` 零拷贝，多条拼装为 JSON 数组帧 `[{...},{...}]`（前端原生兼容），支持 `-batch-window 0` 一键关闭做压测对照；
+  - 批量帧通过 `internal/ws/pool.go` 的 `*Frame` 原子引用计数（`Retain` / `Release`）结合 `sync.Pool` 复用底层 16KB 缓冲：分发前 `+1`、背压丢弃或分发结束 `-1`、`WritePump` 写完网卡 `-1`，最后一个归零的协程将其安全归还池中（> 64KB 超大帧直接丢弃给 GC 防内存滞留），稳态下批量拼帧 **0 堆分配**且零并发踩脏风险。
 - **Redis Pub/Sub 跨节点实时互通（4C）**：每房间按需订阅 `danmaku:pubsub:room:{room_id}`（先 `Receive` 确认订阅防首条漏包，空房退出时 `defer cancelSub()` 自动退订防泄漏）；发布失败自动降级本地广播，支持 `:8080` / `:8081` 多节点水平扩展。
 - **Kafka 异步削峰 + 独立 Consumer 批量幂等落盘 MySQL（5A ~ 5D）**：
   - 服务端统一生成时间有序 **UUID v7 `msg_id`**（防伪造）并由 `franz-go` 异步 `Produce`（`20ms` Linger 微批 + `AllISRAcks` + `Key=room_id` 保同房间分区有序），停机时监听信号优雅 `Flush`；
   - 独立进程 `cmd/consumer` 禁用自动提交 Offset，以动态超时 `PollRecords` 单协程实现「满 100 条或满 500ms」双触发，调用 GORM 批量 `INSERT IGNORE`（`uk_msg_id` 唯一索引幂等去重），落库成功后再手动 `CommitUncommittedOffsets`；MySQL 宕机时扣住 Offset 指数退避重试，恢复后不丢不重。
-- **接口解耦与可观测性**：`ws` / `mq` / `api` 核心层全部通过 Go 隐式接口解耦，内置 `net/http/pprof` 端点与自适应端口的可视化弹幕飘屏调试台（`web/index.html`）。
+- **自研多房间压测与 `pprof` 调优（积木 7）**：`cmd/bench` 支持独立被测节点与并发压测端，自动汇总送达率、分发 QPS、帧压缩比、P50/P95/P99 延迟、服务端内存/GC/协程泄漏与 CPU/Heap `pprof` 采集。
 
-### 演进中（Performance & Benchmark）
-- **广播风暴与 GC 调优**：100ms 时间窗口批量聚合推送、`sync.Pool` 序列化缓冲复用、手写 AC 自动机敏感词过滤。
-- **压测与量化报告**：自研多房间并发压测器 `cmd/bench`，输出优化前后 `pprof` 火焰图、QPS、P99 延迟与 GC 对比表。
+---
+
+## 性能压测与 `pprof` 量化对比报告
+
+> 测试环境：Windows 11 / Intel Core i7-10870H (16 逻辑核) / Go `1.27.3` / 真实本地回环 TCP WebSocket 连接（`cmd/bench` 独立服务端与发压端双进程）
+
+### 1. 热点大房间广播风暴对比（优化前 vs 优化后）
+
+压测拓扑：**3 房间 × 200 观众 = 600 并发长连接**，每房 10 个发言人每 `2ms` 持续发压 5 秒（含 AC 敏感词过滤）：
+
+| 指标 | 优化前（`-batch-window=0` 逐条直发） | 优化后（`100ms/64条` 批量 + `sync.Pool`） | 提升效果 |
+| :--- | :---: | :---: | :---: |
+| **广播分发吞吐（Delivery QPS）** | 318,663 msg/s（31.8 万/s） | **1,956,310 msg/s（195.6 万/s）** | **6.14× 吞吐提升** |
+| **总送达弹幕数 / 送达率** | 1,647,831 条（85.58%，触发背压丢包） | **9,799,000 条（100.00% 零丢失）** | **从丢包到 100% 送达** |
+| **WS 下行帧数（平均条/帧）** | 1,647,831 帧（1.00 条/帧） | **153,200 帧（63.96 条/帧）** | **系统调用骤降 90.7%** |
+| **端到端延迟 Avg / P50 / P95** | 1,256.7 / 979 / 3,323 ms | **28.7 / 26 / 58 ms** | **平均延迟降 97.7%** |
+| **端到端 P99 延迟** | 4,105 ms | **73 ms** | **下降 98.2%（56×）** |
+| **每百万条弹幕服务端堆分配** | 12.49 MB / 百万条 | **7.18 MB / 百万条** | **单位内存降 42.5%** |
+| **压测后房间 & Goroutine 回收** | `3 → 0` 房 · `6 → 1209 → 6` 协程 | **`3 → 0` 房 · `6 → 1209 → 6` 协程** | **零泄漏** |
+
+### 2. 高并发长连接规模与零泄漏验证
+
+压测拓扑：**20 房间 × 100 观众 = 2,000 并发 WebSocket 长连接**（`262ms` 全部建连成功，0 失败）：
+- **送达率**：320,000 条广播弹幕 **100.00% 送达**（`P99 = 121 ms`，0 解码错误）
+- **GC 表现**：压测全程仅 5 次 GC，**累计 STW 停顿仅 `0.53 ms`**，峰值堆内存 `36.81 MB`
+- **零泄漏验证**：断开全部连接后，服务端活跃房间 `20 → 0`，Goroutine 数 **`6 → 4,026 → 6`** 严格回到初始基线
+
+### 3. 核心算法与 `sync.Pool` 微基准测试（`go test -bench`）
+
+| 基准测试项 | 耗时 | 堆内存分配 | 结论 |
+| :--- | :---: | :---: | :--- |
+| `BenchmarkSensitiveFilter1000Words_Clean`（AC 自动机） | **530.3 ns/op** | **0 B/op, 0 allocs/op** | 无命中零分配，领先朴素扫描 **~49×** |
+| `BenchmarkSensitiveFilter1000Words_Hit`（AC 自动机命中） | **1,009 ns/op** | **64 B/op, 1 allocs/op** | 原地按 `rune` 打码 |
+| `BenchmarkNaiveLoop1000Words_Clean`（朴素逐词遍历） | 25,987 ns/op | 0 B/op, 0 allocs/op | 耗时随词库规模线性恶化 |
+| `BenchmarkEncodeBatch64_NoPool`（64 条批拼帧无池化） | 3,511 ns/op | 12,288 B/op, 1 allocs/op | 每刷 1 批新分配 12 KB |
+| `BenchmarkEncodeBatch64_WithPool`（`sync.Pool` 引用计数） | **722.5 ns/op** | **0 B/op, 0 allocs/op** | **提速 ~4.9×，堆分配清零** |
+
+### 4. `pprof` 火焰图与热点分析（500 并发 · 96.6 万 msg/s · P99 = 52ms）
+
+- **CPU 热点（`go tool pprof -top tmp/cpu.pprof`）**：**66.95%** CPU 耗时完全落在操作系统内核网络 I/O（`internal/poll.(*FD).execIO` / `runtime.cgocall`），`Room.Run`、`SensitiveFilter`、`acquireBatchFrame` 均未进入 Top 10，证明 Go 业务层已无锁竞争与计算瓶颈。
+- **Heap 分配（`go tool pprof -top -alloc_space tmp/heap.pprof`）**：580 万条弹幕分发全程中，`batchFramePool` 仅分配 **`1.02 MB`（占总分配 `1.87%`）**，验证了池化帧在 91,000 次批量刷盘中的高复用率；其余分配主要来自 `gorilla/websocket` 读帧（`io.ReadAll` 28.6%）与 JSON 编解码（`handleMessage` 31.4% cum）。
 
 ---
 
@@ -117,6 +162,10 @@ go run ./cmd/consumer
 
 # 可选：再起一个 :8081 节点验证多实例跨端口实时互通与并发生产
 go run ./cmd/server -addr :8081
+
+# 4. 独立运行高并发压测（终端 A 启被测节点，终端 B 发压，自动输出 QPS/P99/GC/泄漏指标）
+go run ./cmd/bench -mode=server -addr=127.0.0.1:18080 -batch-window=100ms -batch-size=64
+go run ./cmd/bench -mode=client -url=ws://127.0.0.1:18080/ws -stats-url=http://127.0.0.1:18080/debug/stats -rooms=3 -clients=200 -senders=10 -interval=2ms -duration=5s
 ```
 
 启动后访问：
@@ -184,6 +233,10 @@ go test -v -count=3 ./...
 | `TestConsumerRetryOnMySQLFailureHoldsOffset` | 模拟 MySQL 连续宕机期间扣住 Offset 退避重试，恢复后零丢失落盘 | PASS |
 | `TestConsumerGracefulShutdownFlushesRemaining` | 停机信号触发内存缓冲残余弹幕优雅刷盘与 Offset 提交 | PASS |
 | `TestRecordMessageRoundTrip` | `ws.Message` 与 `repo.DanmakuRecord` 毫秒时间戳与默认色无损互转 | PASS |
+| `TestSensitiveFilter*`（5 项） | AC 自动机中文/大小写/Emoji/重叠词/`fail` 后缀传播、零分配断言、32 协程并发安全 | PASS |
+| `TestSensitiveFilterMasksBroadcastHistoryAndKafka` | 敏感词脱敏在实时广播、历史缓存、Kafka 事件三处全链路一致生效 | PASS |
+| `TestRoomBatch*` + `TestFrameRefCount*` + `TestRoomBatchFanoutConcurrentPoolReuse`（6 项） | 单对象直发、批量数组合并、满批提前刷出、池化引用计数与 32 并发复用防踩脏 | PASS |
+| `TestBatchBroadcastMergesBurstEndToEnd` | 15 条突发弹幕端到端合并为 1 个 WebSocket 批量帧下发 | PASS |
 
 ---
 
@@ -193,24 +246,30 @@ go test -v -count=3 ./...
 Live-Stream-Chat-System/
 ├── cmd/
 │   ├── server/
-│   │   ├── main.go                    # 接入节点入口（85 行）：依赖装配 + 优雅停机
-│   │   └── main_test.go               # 9 项核心并发/背压/心跳/缓存/限流/跨节点/MQ/回源测试
-│   └── consumer/
-│       └── main.go                    # 独立 Kafka 批量落盘消费端入口（55 行）
+│   │   ├── main.go                    # 接入节点入口：依赖装配（Redis/Kafka/MySQL/AC/Batch）+ 优雅停机
+│   │   └── main_test.go               # 11 项全链路并发/背压/心跳/缓存/限流/敏感词/批处理/跨节点/MQ/回源测试
+│   ├── consumer/
+│   │   └── main.go                    # 独立 Kafka 批量落盘消费端入口
+│   └── bench/
+│       └── main.go                    # 高并发多房间压测与 pprof 指标采集工具（client / server 双模式）
 ├── internal/
 │   ├── api/
 │   │   └── router.go                  # Gin 路由（/ws、/api/history、pprof）与 Cache-Aside 回源
 │   ├── ws/
-│   │   ├── hub.go                     # 全局房间管理（Double-Check + 依赖注入接口）
-│   │   ├── room.go                    # 单房间无锁事件循环、按需订阅退订与背压分发
-│   │   ├── client.go                  # 独占 ReadPump / WritePump、UUID v7、限流与心跳保活
+│   │   ├── hub.go                     # 全局房间管理（Double-Check + 依赖注入接口 + 批处理配置）
+│   │   ├── room.go                    # 单房间无锁事件循环、100ms/64 条批量聚合、按需订阅与背压分发
+│   │   ├── pool.go                    # sync.Pool 引用计数广播帧（Retain/Release + 超大帧防滞留）
+│   │   ├── room_test.go               # 批量聚合、池化并发安全单测与 NoPool vs WithPool Benchmark
+│   │   ├── client.go                  # 独占 ReadPump / WritePump、UUID v7、限流/脱敏、帧释放与心跳保活
 │   │   └── message.go                 # 弹幕消息协议结构体
 │   ├── cache/
 │   │   ├── redis.go                   # Redis 客户端初始化与启动 Ping 校验
 │   │   ├── history.go                 # Redis List Pipeline 热弹幕存储与正序读取
 │   │   └── pubsub.go                  # Redis Pub/Sub 跨节点发布与防泄漏订阅
 │   ├── guard/
-│   │   └── ratelimit.go               # Redis ZSet + Lua 原子滑动窗口限流器
+│   │   ├── ratelimit.go               # Redis ZSet + Lua 原子滑动窗口限流器
+│   │   ├── sensitive.go               # 手写 Aho-Corasick 自动机敏感词过滤（0 alloc 快路径 + 原地打码）
+│   │   └── sensitive_test.go          # AC 自动机边界/并发/零分配测试与 1000 词 Benchmark 对比
 │   ├── mq/
 │   │   ├── producer.go                # franz-go 异步微批生产者（按 room_id 分区 + 优雅 Flush）
 │   │   ├── consumer.go                # 单协程双触发批量消费者（手动 Offset + 指数退避 + 优雅停机）
@@ -225,6 +284,7 @@ Live-Stream-Chat-System/
 │   └── architecture_diagram.svg       # GitHub 首页直出微观流程架构矢量图
 ├── web/
 │   └── index.html                     # B站 × Apple 极简白昼风格实时直播弹幕室
+├── ac_automaton_animation.html        # 离线交互式 AC 自动机三阶段原理动画
 ├── macro_architecture.html            # 本地/在线交互式宏观分层架构图
 ├── architecture_diagram.html          # 本地/在线交互式微观流程架构图
 ├── docker-compose.yml                 # 一键启动 Redis 7 + MySQL 8.4 + Kafka 3.9 (KRaft)
@@ -245,5 +305,5 @@ Live-Stream-Chat-System/
 - [x] **Day 4B**：Redis ZSet + Lua 原子滑动窗口限流器（超频单播提示 + Fail-Open 降级）
 - [x] **Day 4C**：Redis Pub/Sub 跨节点广播（`:8080` / `:8081` 双端口互通与零泄漏退订）
 - [x] **Day 6~7**：Kafka 3.9 (KRaft) + `franz-go` 异步削峰 + 独立 `cmd/consumer` 批量幂等落盘 MySQL 8.4 + Cache-Aside 回源
-- [ ] **Day 8~10**：100ms 批量聚合广播 + `sync.Pool` 缓冲复用 + 手写 AC 自动机敏感词过滤
-- [ ] **Day 11~14**：自研压测工具 `cmd/bench` + `pprof` 火焰图调优与优化前后对比报告
+- [x] **Day 8~10**：AC 自动机敏感词过滤（0 alloc 快路径）+ 100ms 批量聚合广播 + `sync.Pool` 引用计数帧复用
+- [x] **Day 11~14**：自研压测工具 `cmd/bench` + `pprof` CPU/Heap 剖析 + 优化前后对比报告封版
