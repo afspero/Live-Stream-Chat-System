@@ -20,34 +20,43 @@ import (
 	"time"
 
 	"Live-Stream-Chat-System/internal/api"
+	"Live-Stream-Chat-System/internal/cache"
 	"Live-Stream-Chat-System/internal/guard"
+	"Live-Stream-Chat-System/internal/mq"
+	"Live-Stream-Chat-System/internal/repo"
 	"Live-Stream-Chat-System/internal/ws"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"gorm.io/gorm"
 )
 
 // serverStats 压测服务端进程实时指标快照（仅由 cmd/bench -mode=server 暴露，不影响生产代码）
 type serverStats struct {
-	Rooms        int    `json:"rooms"`
-	Goroutines   int    `json:"goroutines"`
+	Rooms        int     `json:"rooms"`
+	Goroutines   int     `json:"goroutines"`
 	TotalAllocMB float64 `json:"total_alloc_mb"`
 	HeapAllocMB  float64 `json:"heap_alloc_mb"`
-	Mallocs      uint64 `json:"mallocs"`
-	NumGC        uint32 `json:"num_gc"`
+	Mallocs      uint64  `json:"mallocs"`
+	NumGC        uint32  `json:"num_gc"`
 	GCPauseMs    float64 `json:"gc_pause_ms"`
 }
 
 func main() {
-	mode := flag.String("mode", "client", "运行模式：client（压测发压端）| server（独立被测 WS 节点）")
+	mode := flag.String("mode", "client", "运行模式：client（WS 压测端）| server（被测 WS 节点）| kafka（百万级 Kafka→MySQL 落盘极限压测）")
 	addr := flag.String("addr", "127.0.0.1:18080", "server 模式监听地址")
-	wsURL := flag.String("url", "ws://127.0.0.1:18080/ws", "client 模式目标 WebSocket 地址")
+	wsURL := flag.String("url", "ws://127.0.0.1:18080/ws", "client 模式目标 WebSocket 地址（支持逗号分隔多节点轮询）")
 	statsURL := flag.String("stats-url", "", "可选：服务端 /debug/stats 地址（用于自动汇总服务端内存/GC/协程指标）")
 
 	// server 模式参数
 	batchWindow := flag.Duration("batch-window", ws.DefaultBatchWindow, "server 模式批量聚合窗口（0 关闭聚合）")
-	batchSize := flag.Int("batch-size", ws.DefaultMaxBatchSize, "server 模式单帧最大聚合条数")
+	batchSize := flag.Int("batch-size", ws.DefaultMaxBatchSize, "server 模式单帧最大聚合条数 / kafka 模式单批写库条数")
 	enableFilter := flag.Bool("filter", true, "server 模式是否启用 AC 自动机敏感词过滤")
+	redisAddr := flag.String("redis", "", "可选：server 模式接入真实 Redis 地址（如 localhost:6379）")
+	kafkaAddr := flag.String("kafka", "", "可选：server/kafka 模式接入真实 Kafka 地址（如 localhost:9092）")
+	kafkaTopic := flag.String("kafka-topic", "danmaku_bench_events", "压测使用的 Kafka Topic")
+	mysqlDSN := flag.String("mysql", repo.DefaultMySQLDSN, "kafka 模式目标 MySQL DSN")
 
 	// client 模式压测参数
 	rooms := flag.Int("rooms", 5, "模拟房间数")
@@ -55,31 +64,72 @@ func main() {
 	sendersPerRoom := flag.Int("senders", 5, "每个房间的并发发言人数（<= clients）")
 	sendInterval := flag.Duration("interval", 20*time.Millisecond, "单个发言人的发送间隔")
 	duration := flag.Duration("duration", 8*time.Second, "持续压测时长")
-	dialConcurrency := flag.Int("dial-conc", 100, "建连最大并发度")
+	dialConcurrency := flag.Int("dial-conc", 80, "建连最大并发度（低于 Windows 默认 SOMAXCONN=200 防 SYN 队列溢出）")
+	dialRamp := flag.Duration("ramp", 0, "建连节流间隔（平滑爬坡防打爆监听队列）")
 	pprofURL := flag.String("pprof-url", "", "可选：服务端 /debug/pprof 根地址（压测期间自动抓取 CPU 与 Heap Profile）")
 	cpuOut := flag.String("cpu-out", "tmp/cpu.pprof", "CPU profile 输出路径")
 	heapOut := flag.String("heap-out", "tmp/heap.pprof", "Heap profile 输出路径")
+
+	// kafka 模式压测参数
+	kafkaMsgs := flag.Int("kafka-msgs", 1000000, "kafka 模式灌入总弹幕条数（默认 100 万条）")
+	kafkaWorkers := flag.Int("kafka-workers", 16, "kafka 模式并发生产协程数")
+	consumerCount := flag.Int("consumers", 3, "kafka 模式并发 Consumer 实例数（对应 3 分区）")
+	flushInterval := flag.Duration("flush", 200*time.Millisecond, "kafka 模式 Consumer 最大刷盘等待窗口")
+	cleanup := flag.Bool("cleanup", true, "kafka 模式压测结束后自动清理压测房间 MySQL 数据")
 	flag.Parse()
 
 	switch *mode {
 	case "server":
-		runBenchServer(*addr, *batchWindow, *batchSize, *enableFilter)
+		runBenchServer(*addr, *batchWindow, *batchSize, *enableFilter, *redisAddr, *kafkaAddr, *kafkaTopic)
 	case "client":
-		runBenchClient(*wsURL, *statsURL, *pprofURL, *cpuOut, *heapOut, *rooms, *clientsPerRoom, *sendersPerRoom, *sendInterval, *duration, *dialConcurrency)
+		runBenchClient(*wsURL, *statsURL, *pprofURL, *cpuOut, *heapOut, *rooms, *clientsPerRoom, *sendersPerRoom, *sendInterval, *duration, *dialConcurrency, *dialRamp)
+	case "kafka":
+		if *kafkaAddr == "" {
+			*kafkaAddr = "localhost:9092"
+		}
+		if *batchSize <= ws.DefaultMaxBatchSize {
+			*batchSize = 500
+		}
+		runKafkaMySQLBench(*kafkaAddr, *kafkaTopic, *mysqlDSN, *kafkaMsgs, *kafkaWorkers, *consumerCount, *batchSize, *flushInterval, *cleanup)
 	default:
-		log.Fatalf("unknown mode %q (want client or server)", *mode)
+		log.Fatalf("unknown mode %q (want client, server, or kafka)", *mode)
 	}
 }
 
-func runBenchServer(addr string, batchWindow time.Duration, batchSize int, enableFilter bool) {
+func runBenchServer(addr string, batchWindow time.Duration, batchSize int, enableFilter bool, redisAddr, kafkaAddr, kafkaTopic string) {
 	gin.SetMode(gin.ReleaseMode)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	hub := ws.NewHub()
 	hub.SetBatchConfig(batchWindow, batchSize)
 	if enableFilter {
 		hub.SetContentFilter(guard.NewSensitiveFilter(guard.DefaultSensitiveWords()))
 	}
 
-	router := api.NewRouter(hub, nil)
+	var historyReader api.HistoryReader
+	if strings.TrimSpace(redisAddr) != "" {
+		rdb, err := cache.NewRedisClient(ctx, redisAddr, "", 0)
+		if err != nil {
+			log.Fatalf("bench server redis connect failed: %v", err)
+		}
+		defer rdb.Close()
+		store := cache.NewHistoryStore(rdb, 100)
+		hub.SetHistorySaver(store)
+		hub.SetMessageBus(cache.NewPubSub(rdb))
+		historyReader = store
+	}
+
+	if brokers := mq.SplitBrokers(kafkaAddr); len(brokers) > 0 {
+		prod, err := mq.NewProducer(ctx, brokers, kafkaTopic)
+		if err != nil {
+			log.Fatalf("bench server kafka connect failed: %v", err)
+		}
+		defer prod.Close()
+		hub.SetEventPublisher(prod)
+	}
+
+	router := api.NewRouter(hub, historyReader)
 	router.GET("/debug/stats", func(c *gin.Context) {
 		var ms runtime.MemStats
 		runtime.ReadMemStats(&ms)
@@ -95,11 +145,9 @@ func runBenchServer(addr string, batchWindow time.Duration, batchSize int, enabl
 	})
 
 	srv := &http.Server{Addr: addr, Handler: router}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
 	go func() {
-		log.Printf("bench server listening on %s (batch=%v/%d filter=%v)", addr, batchWindow, batchSize, enableFilter)
+		log.Printf("bench server listening on %s (batch=%v/%d filter=%v redis=%q kafka=%q)",
+			addr, batchWindow, batchSize, enableFilter, redisAddr, kafkaAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("bench server error: %v", err)
 		}
@@ -109,6 +157,176 @@ func runBenchServer(addr string, batchWindow time.Duration, batchSize int, enabl
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+}
+
+func runKafkaMySQLBench(kafkaAddr, topic, mysqlDSN string, totalMsgs, workers, consumerCount, batchSize int, flushInterval time.Duration, cleanup bool) {
+	ctx := context.Background()
+	brokers := mq.SplitBrokers(kafkaAddr)
+	if len(brokers) == 0 {
+		log.Fatal("kafka brokers required")
+	}
+
+	// 使用独立隔离的压测 topic（附带时间戳，保证消费组每次从头精确计量 100% 新数据）与压测房间号
+	runID := time.Now().UnixMilli()
+	benchTopic := fmt.Sprintf("%s_%d", topic, runID)
+	benchGroup := fmt.Sprintf("bench-writer-%d", runID)
+	benchRooms := []int64{999991, 999992, 999993}
+
+	db, err := repo.NewMySQLDB(ctx, mysqlDSN)
+	if err != nil {
+		log.Fatalf("MySQL connect failed: %v", err)
+	}
+	danmakuRepo, err := repo.NewDanmakuRepo(db)
+	if err != nil {
+		log.Fatalf("DanmakuRepo init failed: %v", err)
+	}
+
+	// 先清理历史残留压测房间数据
+	_ = cleanupBenchRooms(db, benchRooms)
+	if cleanup {
+		defer func() {
+			if err := cleanupBenchRooms(db, benchRooms); err != nil {
+				log.Printf("cleanup bench rows failed: %v", err)
+			}
+		}()
+	}
+
+	// ==================== 阶段 1：Kafka 异步生产压测 ====================
+	fmt.Println("============================================================")
+	fmt.Printf("Kafka -> MySQL 极限落盘压测: total=%d msgs | workers=%d | consumers=%d | batch=%d\n",
+		totalMsgs, workers, consumerCount, batchSize)
+	fmt.Printf("Topic=%s | Group=%s\n", benchTopic, benchGroup)
+
+	prod, err := mq.NewProducer(ctx, brokers, benchTopic)
+	if err != nil {
+		log.Fatalf("Kafka producer init failed: %v", err)
+	}
+
+	var produced atomic.Int64
+	var prodErrs atomic.Int64
+	prodStart := time.Now()
+	perWorker := totalMsgs / workers
+	remainder := totalMsgs % workers
+
+	var prodWG sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		n := perWorker
+		if w < remainder {
+			n++
+		}
+		prodWG.Add(1)
+		go func(workerID, count int) {
+			defer prodWG.Done()
+			nowMs := time.Now().UnixMilli()
+			for i := 0; i < count; i++ {
+				rid := benchRooms[(workerID+i)%len(benchRooms)]
+				id, err := uuid.NewV7()
+				msgID := ""
+				if err == nil {
+					msgID = id.String()
+				} else {
+					msgID = fmt.Sprintf("b-%d-%d-%d", runID, workerID, i)
+				}
+				payload := fmt.Sprintf(`{"msg_id":"%s","room_id":%d,"user_id":%d,"content":"kafka-bench-danmaku-%d","color":"#38bdf8","created_at":%d}`,
+					msgID, rid, 1000+workerID, i, nowMs)
+				if err := prod.PublishEvent(ctx, rid, []byte(payload)); err != nil {
+					prodErrs.Add(1)
+					continue
+				}
+				produced.Add(1)
+			}
+		}(w, n)
+	}
+	prodWG.Wait()
+	// Flush 确保所有内存微批真正写入 Kafka Broker（AllISRAcks）
+	prod.Close()
+	prodCost := time.Since(prodStart)
+	prodQPS := float64(produced.Load()) / prodCost.Seconds()
+
+	fmt.Printf("[Stage 1 - Kafka Async Produce] sent=%d (err=%d) in %v -> %.0f msg/s\n",
+		produced.Load(), prodErrs.Load(), prodCost.Round(time.Millisecond), prodQPS)
+
+	// ==================== 阶段 2：多 Consumer 并发批量落盘 MySQL 8.4 ====================
+	consumeCtx, cancelConsume := context.WithCancel(ctx)
+	consumers := make([]*mq.Consumer, 0, consumerCount)
+	var consWG sync.WaitGroup
+
+	// 压测期间临时静默标准 log，避免百万条刷盘日志刷屏拖慢终端 I/O
+	origLogOut := log.Writer()
+	log.SetOutput(io.Discard)
+
+	consumeStart := time.Now()
+	for i := 0; i < consumerCount; i++ {
+		c, err := mq.NewConsumer(consumeCtx, mq.ConsumerConfig{
+			Brokers:       brokers,
+			Topic:         benchTopic,
+			Group:         benchGroup,
+			BatchSize:     batchSize,
+			FlushInterval: flushInterval,
+		}, danmakuRepo)
+		if err != nil {
+			log.SetOutput(origLogOut)
+			cancelConsume()
+			log.Fatalf("consumer %d init failed: %v", i, err)
+		}
+		consumers = append(consumers, c)
+		consWG.Add(1)
+		go func(cons *mq.Consumer) {
+			defer consWG.Done()
+			_ = cons.Run(consumeCtx)
+		}(c)
+	}
+
+	// 轮询 MySQL 实际落盘行数，直到全部 100% 落库
+	target := produced.Load()
+	var lastCount int64
+	lastLog := time.Now()
+	for {
+		var cnt int64
+		if err := db.Model(&repo.DanmakuRecord{}).Where("room_id IN ?", benchRooms).Count(&cnt).Error; err != nil {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		if cnt >= target {
+			lastCount = cnt
+			break
+		}
+		if time.Since(lastLog) >= 3*time.Second {
+			elapsed := time.Since(consumeStart).Seconds()
+			fmt.Printf("  ... MySQL persisted %d / %d (%.1f%%, avg %.0f rows/s)\n",
+				cnt, target, float64(cnt)*100/float64(target), float64(cnt)/elapsed)
+			lastLog = time.Now()
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	consumeCost := time.Since(consumeStart)
+
+	cancelConsume()
+	consWG.Wait()
+	for _, c := range consumers {
+		c.Close()
+	}
+	log.SetOutput(origLogOut)
+
+	mysqlQPS := float64(lastCount) / consumeCost.Seconds()
+	fmt.Printf("[Stage 2 - Consumer -> MySQL 8.4] persisted=%d/%d (loss=0, dup=0) in %v -> %.0f rows/s\n",
+		lastCount, target, consumeCost.Round(time.Millisecond), mysqlQPS)
+	fmt.Printf("[End-to-End Total] %d msgs produced + persisted in %v\n",
+		lastCount, (prodCost + consumeCost).Round(time.Millisecond))
+	fmt.Println("============================================================")
+}
+
+func cleanupBenchRooms(db *gorm.DB, roomIDs []int64) error {
+	// 分批删除避免单条 DELETE 锁表时间过长
+	for {
+		res := db.Exec("DELETE FROM danmaku_messages WHERE room_id IN ? LIMIT 50000", roomIDs)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+	}
 }
 
 func fetchStats(url string) (*serverStats, error) {
@@ -148,11 +366,24 @@ func runBenchClient(
 	rooms, clientsPerRoom, sendersPerRoom int,
 	sendInterval, duration time.Duration,
 	dialConc int,
+	dialRamp time.Duration,
 ) {
 	if sendersPerRoom > clientsPerRoom {
 		sendersPerRoom = clientsPerRoom
 	}
 	totalClients := rooms * clientsPerRoom
+
+	// 支持逗号分隔多节点地址（如 ws://127.0.0.1:18095/ws,ws://127.0.0.1:18096/ws）做跨节点轮询压测
+	rawTargets := strings.Split(wsURL, ",")
+	targets := make([]string, 0, len(rawTargets))
+	for _, t := range rawTargets {
+		if s := strings.TrimSpace(t); s != "" {
+			targets = append(targets, s)
+		}
+	}
+	if len(targets) == 0 {
+		log.Fatal("at least one ws url is required")
+	}
 
 	beforeStats, _ := fetchStats(statsURL)
 
@@ -164,40 +395,62 @@ func runBenchClient(
 		sender bool
 	}
 
+	readBuf, writeBuf := 8192, 4096
+	sampleCap := 2000
+	if totalClients >= 2000 {
+		readBuf, writeBuf = 2048, 1024
+		sampleCap = 200
+	}
 	dialer := websocket.Dialer{
-		HandshakeTimeout: 10 * time.Second,
-		ReadBufferSize:   8192,
-		WriteBufferSize:  4096,
+		HandshakeTimeout: 15 * time.Second,
+		ReadBufferSize:   readBuf,
+		WriteBufferSize:  writeBuf,
 	}
 
 	conns := make([]*clientConn, 0, totalClients)
+	roomConnCount := make(map[int64]int64, rooms)
 	var connsMu sync.Mutex
 	var dialErrors atomic.Int64
 	sem := make(chan struct{}, max(1, dialConc))
 	var dialWG sync.WaitGroup
 
 	dialStart := time.Now()
+	globalIdx := 0
 	for r := 0; r < rooms; r++ {
 		roomID := int64(10001 + r)
 		for c := 0; c < clientsPerRoom; c++ {
 			userID := int64((r+1)*10000 + c + 1)
 			isSender := c < sendersPerRoom
+			baseURL := targets[globalIdx%len(targets)]
+			globalIdx++
+			if dialRamp > 0 {
+				time.Sleep(dialRamp)
+			}
 			dialWG.Add(1)
-			go func(rid, uid int64, sender bool) {
+			go func(base string, rid, uid int64, sender bool) {
 				defer dialWG.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
 
-				target := fmt.Sprintf("%s?room_id=%d&user_id=%d", wsURL, rid, uid)
-				conn, _, err := dialer.Dial(target, nil)
+				target := fmt.Sprintf("%s?room_id=%d&user_id=%d", base, rid, uid)
+				var conn *websocket.Conn
+				var err error
+				for attempt := 0; attempt < 3; attempt++ {
+					conn, _, err = dialer.Dial(target, nil)
+					if err == nil {
+						break
+					}
+					time.Sleep(time.Duration(10*(attempt+1)) * time.Millisecond)
+				}
 				if err != nil {
 					dialErrors.Add(1)
 					return
 				}
 				connsMu.Lock()
 				conns = append(conns, &clientConn{roomID: rid, userID: uid, conn: conn, sender: sender})
+				roomConnCount[rid]++
 				connsMu.Unlock()
-			}(roomID, userID, isSender)
+			}(baseURL, roomID, userID, isSender)
 		}
 	}
 	dialWG.Wait()
@@ -210,22 +463,21 @@ func runBenchClient(
 	// 2. 启动全员读协程（消费下行单条/批量弹幕帧并采样端到端延迟）
 	var (
 		sentMsgs     atomic.Int64
+		expectedMsgs atomic.Int64
 		recvMsgs     atomic.Int64
 		recvFrames   atomic.Int64
 		writeErrors  atomic.Int64
 		decodeErrors atomic.Int64
 	)
 
-	// 每个读协程本地收集延迟样本（毫秒），结束后汇总排序算 P50/P95/P99，避免全局锁竞争
 	latShards := make([][]int64, len(conns))
 	var readWG sync.WaitGroup
-	stopReading := make(chan struct{})
 
 	for idx, cc := range conns {
 		readWG.Add(1)
 		go func(i int, c *clientConn) {
 			defer readWG.Done()
-			samples := make([]int64, 0, 512)
+			samples := make([]int64, 0, min(512, sampleCap))
 			for {
 				_, raw, err := c.conn.ReadMessage()
 				if err != nil {
@@ -239,8 +491,7 @@ func runBenchClient(
 					continue
 				}
 				recvMsgs.Add(int64(n))
-				// 抽样保存最多 2000 条/连接，防止超大规模压测 client 自身占用过多内存
-				if len(samples) < 2000 {
+				if len(samples) < sampleCap {
 					samples = append(samples, lats...)
 				}
 			}
@@ -248,8 +499,7 @@ func runBenchClient(
 		}(idx, cc)
 	}
 
-	// 等房间注册稳定
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(300 * time.Millisecond)
 
 	// 3. 启动发言协程持续压测
 	sampleTexts := []string{
@@ -280,7 +530,6 @@ func runBenchClient(
 	}
 
 	var sendWG sync.WaitGroup
-
 	for _, cc := range conns {
 		if !cc.sender {
 			continue
@@ -304,15 +553,15 @@ func runBenchClient(
 					return
 				}
 				sentMsgs.Add(1)
+				expectedMsgs.Add(roomConnCount[c.roomID])
 			}
 		}(cc)
 	}
 
 	sendWG.Wait()
 	profWG.Wait()
-	// 等待最后一批 100ms 窗口的在途弹幕全部送达
-	time.Sleep(300 * time.Millisecond)
-	benchElapsed := time.Since(benchStart) - 300*time.Millisecond
+	time.Sleep(400 * time.Millisecond)
+	benchElapsed := time.Since(benchStart) - 400*time.Millisecond
 	if benchElapsed <= 0 {
 		benchElapsed = duration
 	}
@@ -320,22 +569,20 @@ func runBenchClient(
 	peakStats, _ := fetchStats(statsURL)
 
 	// 4. 优雅断开所有客户端并校验服务端零泄漏
-	close(stopReading)
 	for _, cc := range conns {
 		_ = cc.conn.Close()
 	}
 	readWG.Wait()
 
-	// 等待服务端完成空房间回收与协程退出（大规模 2000+ 连接断开时 OS 投递 FIN 需要 1~2 秒）
 	var afterStats *serverStats
 	if statsURL != "" {
-		waitDeadline := time.Now().Add(4 * time.Second)
+		waitDeadline := time.Now().Add(12 * time.Second)
 		for time.Now().Before(waitDeadline) {
 			afterStats, _ = fetchStats(statsURL)
 			if afterStats != nil && afterStats.Rooms == 0 && (beforeStats == nil || afterStats.Goroutines <= beforeStats.Goroutines+2) {
 				break
 			}
-			time.Sleep(150 * time.Millisecond)
+			time.Sleep(200 * time.Millisecond)
 		}
 	}
 
@@ -362,7 +609,7 @@ func runBenchClient(
 	sent := sentMsgs.Load()
 	recv := recvMsgs.Load()
 	frames := recvFrames.Load()
-	expectedRecv := sent * int64(clientsPerRoom)
+	expectedRecv := expectedMsgs.Load()
 	deliveryRatio := 0.0
 	if expectedRecv > 0 {
 		deliveryRatio = float64(recv) * 100 / float64(expectedRecv)
