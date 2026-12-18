@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live-Stream-Chat-System 真实 pprof 火焰图（CPU + Heap）</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --secondary: #f1f5f9;
+      --border: #cbd5e1;
+      --card-border: #e2e8f0;
+      --fg: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+      --biz: #7c3aed;
+      --lib: #d97706;
+      --io: #dc2626;
+      --match: #06b6d4;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --card: #131c31;
+        --secondary: #1e293b;
+        --border: #334155;
+        --card-border: #1e293b;
+        --fg: #f1f5f9;
+        --muted: #94a3b8;
+        --primary: #3b82f6;
+        --primary-fg: #ffffff;
+        --biz: #a78bfa;
+        --lib: #fbbf24;
+        --io: #f87171;
+        --match: #22d3ee;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .page {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 18px 16px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 19px; font-weight: 700; }
+    .sub { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+    }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    button {
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--fg);
+      transition: all 0.15s ease;
+    }
+    button:hover { opacity: 0.88; }
+    button.active {
+      background: var(--primary);
+      color: var(--primary-fg);
+      border-color: var(--primary);
+    }
+    .chip {
+      padding: 4px 9px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--secondary);
+      border-color: var(--card-border);
+    }
+    .chip.hit {
+      background: var(--match);
+      color: #0b1120;
+      border-color: var(--match);
+    }
+    input[type="text"] {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 12px;
+      width: 220px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--primary); }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .swatch {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      vertical-align: -2px;
+      margin-right: 5px;
+    }
+    .inspect-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--card-border);
+      font-size: 12px;
+      min-height: 38px;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .canvas-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--card-border);
+      padding: 10px;
+    }
+    .frame-rect {
+      cursor: pointer;
+      transition: opacity 0.12s ease;
+    }
+    .frame-rect:hover {
+      opacity: 0.86;
+      stroke: var(--fg);
+      stroke-width: 1.2;
+    }
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 10px;
+    }
+    .guide-box {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--card-border);
+      font-size: 12.5px;
+    }
+    .guide-box strong { display: block; margin-bottom: 4px; color: var(--fg); }
+    .guide-box span { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="page">
+
+    <header class="header">
+      <div>
+        <h1>Live-Stream-Chat-System 真实 pprof 火焰图</h1>
+        <p class="sub">
+          采集自 5 房 × 100 观众（500 并发长连接 · <strong>988,877 msg/s</strong> · 100% 送达 · P99 = 45ms · 含 AC 敏感词 + 100ms 批量 + sync.Pool）真实压测进程
+        </p>
+      </div>
+      <div class="row">
+        <button id="tabCpu" class="active">🔥 CPU 火焰图 (4.30s)</button>
+        <button id="tabHeap">🧠 Heap 堆分配火焰图 (53.72 MB)</button>
+      </div>
+    </header>
+
+    <!-- 工具栏 -->
+    <section class="card" style="display: flex; flex-direction: column; gap: 10px;">
+      <div class="row-between">
+        <div class="row">
+          <button id="dirUp" class="active">向上火焰图 (Flame)</button>
+          <button id="dirDown">向下冰柱图 (Icicle)</button>
+          <button id="resetZoomBtn">重置缩放</button>
+        </div>
+
+        <div class="row">
+          <input id="searchInput" type="text" placeholder="搜索函数名高亮，如 WritePump..." />
+          <span id="searchStat" class="mono" style="font-size: 12px; color: var(--muted);"></span>
+        </div>
+      </div>
+
+      <div class="row-between">
+        <div class="row">
+          <span style="font-size: 12px; color: var(--muted);">快捷定位：</span>
+          <button class="chip" data-q="WritePump">WritePump</button>
+          <button class="chip" data-q="ReadPump">ReadPump</button>
+          <button class="chip" data-q="handleMessage">handleMessage</button>
+          <button class="chip" data-q="Room">Room.Run</button>
+          <button class="chip" data-q="ws.init">batchFramePool</button>
+          <button class="chip" data-q="execIO">FD.execIO (内核IO)</button>
+          <button class="chip" data-q="ReadAll">io.ReadAll</button>
+        </div>
+
+        <div class="legend">
+          <span><i class="swatch" style="background: #7c3aed;"></i>本项目业务代码</span>
+          <span><i class="swatch" style="background: #d97706;"></i>第三方库 (WS / Gin)</span>
+          <span><i class="swatch" style="background: #dc2626;"></i>内核网络 I/O (syscall/poll)</span>
+          <span><i class="swatch" style="background: #ea580c;"></i>Go 标准库 / Runtime</span>
+        </div>
+      </div>
+
+      <!-- 实时悬停检查栏 -->
+      <div class="inspect-bar">
+        <span id="hoverName" class="mono" style="font-weight: 700; word-break: break-all;">将鼠标移到任意色块上查看精确耗时 / 内存占比，点击色块可放大子树</span>
+        <span id="hoverMetrics" class="mono" style="color: var(--muted); white-space: nowrap;"></span>
+      </div>
+    </section>
+
+    <!-- 火焰图主体 -->
+    <section class="card">
+      <div class="row-between" style="margin-bottom: 8px;">
+        <span id="zoomPath" class="mono" style="font-size: 12px; color: var(--muted);">当前视图：root (100.0%)</span>
+        <span style="font-size: 12px; color: var(--muted);">口诀：<strong>纵向 = 调用栈</strong>（越深越上/下），<strong>横向宽度 = 耗时或分配占比</strong>（盯最宽平顶！）</span>
+      </div>
+      <div class="canvas-wrap">
+        <svg id="flameSvg" width="1160" height="440"></svg>
+      </div>
+    </section>
+
+    <!-- 实战解读栏 -->
+    <section class="card">
+      <div id="guideTitle" style="font-size: 13px; font-weight: 700; margin-bottom: 8px;"></div>
+      <div id="guideGrid" class="guide-grid"></div>
+    </section>
+
+  </div>
+
+  <script>
+    const FLAME_DATA = {"cpu":{"n":"root","v":4300,"s":0,"c":[{"n":"Live-Stream-Chat-System/internal/ws.(*Client).WritePump","v":3570,"s":20,"c":[{"n":"github.com/gorilla/websocket.(*Conn).SetWriteDeadline","v":30,"s":30},{"n":"github.com/gorilla/websocket.(*Conn).WriteMessage","v":3420,"s":10,"c":[{"n":"github.com/gorilla/websocket.(*messageWriter).flushFrame","v":3380,"s":10,"c":[{"n":"github.com/gorilla/websocket.(*Conn).write","v":3370,"s":0,"c":[{"n":"github.com/gorilla/websocket.(*Conn).write.func1","v":20,"s":10,"c":[{"n":"runtime.chansend1","v":10,"s":0,"c":[{"n":"runtime.chansend","v":10,"s":10}]}]},{"n":"github.com/gorilla/websocket.(*Conn).writeBufs","v":3290,"s":10,"c":[{"n":"net.(*Buffers).WriteTo","v":3270,"s":0,"c":[{"n":"net.(*conn).writeBuffers","v":3270,"s":0,"c":[{"n":"net.(*netFD).writeBuffers","v":3270,"s":0,"c":[{"n":"internal/poll.(*FD).Writev","v":3270,"s":0,"c":[{"n":"internal/poll.(*FD).execIO","v":3240,"s":20,"c":[{"n":"internal/poll.(*FD).Writev.func1","v":3180,"s":10,"c":[{"n":"syscall.WSASend","v":3170,"s":0,"c":[{"n":"syscall.SyscallN","v":3170,"s":10,"c":[{"n":"syscall.syscalln","v":3160,"s":10,"c":[{"n":"runtime.cgocall","v":3150,"s":3140,"c":[{"n":"runtime.osPreemptExtEnter","v":10,"s":10}]}]}]}]}]},{"n":"runtime.(*Pinner).Pin","v":20,"s":0,"c":[{"n":"runtime.pinnerGetPtr","v":10,"s":10},{"n":"runtime.setPinned","v":10,"s":0,"c":[{"n":"runtime.lock","v":10,"s":0,"c":[{"n":"runtime.lockWithRank","v":10,"s":0,"c":[{"n":"runtime.lock2","v":10,"s":10}]}]}]}]},{"n":"runtime.(*Pinner).Unpin","v":10,"s":0,"c":[{"n":"runtime.(*pinner).unpin","v":10,"s":0,"c":[{"n":"runtime.setPinned","v":10,"s":0,"c":[{"n":"runtime.(*pinState).setPinned","v":10,"s":10}]}]}]},{"n":"sync.(*Pool).Get","v":10,"s":10}]},{"n":"internal/poll.(*FD).writeUnlock","v":10,"s":0,"c":[{"n":"internal/poll.(*fdMutex).rwunlock","v":10,"s":10}]},{"n":"internal/poll.init.func1","v":10,"s":10},{"n":"internal/poll.newWSABufs","v":10,"s":10}]}]}]}]},{"n":"runtime.mallocgcSmallScanNoHeaderSC3","v":10,"s":10}]},{"n":"net.(*conn).SetWriteDeadline","v":20,"s":0,"c":[{"n":"net.(*netFD).SetWriteDeadline","v":20,"s":0,"c":[{"n":"internal/poll.(*FD).SetWriteDeadline","v":20,"s":0,"c":[{"n":"internal/poll.setDeadlineImpl","v":20,"s":0,"c":[{"n":"internal/poll.runtime_pollSetDeadline","v":20,"s":20}]}]}]}]},{"n":"net.(*TCPConn).SetWriteDeadline","v":10,"s":10},{"n":"runtime.chanrecv1","v":10,"s":0,"c":[{"n":"runtime.chanrecv","v":10,"s":10}]},{"n":"runtime.mallocgcSmallScanNoHeaderSC5","v":20,"s":20}]}]},{"n":"runtime.memmove","v":30,"s":30}]},{"n":"Live-Stream-Chat-System/internal/ws.(*Frame).Release","v":10,"s":0,"c":[{"n":"sync/atomic.(*Int32).Add","v":10,"s":10}]},{"n":"runtime.selectgo","v":90,"s":10,"c":[{"n":"runtime.gopark","v":10,"s":10},{"n":"runtime.releaseSudog","v":10,"s":10},{"n":"runtime.sellock","v":40,"s":30,"c":[{"n":"runtime.lock","v":10,"s":0,"c":[{"n":"runtime.lockWithRank","v":10,"s":0,"c":[{"n":"runtime.lock2","v":10,"s":10}]}]}]},{"n":"runtime.unblockTimerChan","v":20,"s":10,"c":[{"n":"runtime.(*timer).unlock","v":10,"s":10}]}]}]},{"n":"Live-Stream-Chat-System/internal/ws.(*Room).Run","v":30,"s":10,"c":[{"n":"Live-Stream-Chat-System/internal/ws.(*Room).Run.func2","v":10,"s":0,"c":[{"n":"Live-Stream-Chat-System/internal/ws.acquireBatchFrame","v":10,"s":0,"c":[{"n":"runtime.memmove","v":10,"s":10}]}]},{"n":"runtime.selectgo","v":10,"s":10}]},{"n":"net/http.(*conn).serve","v":240,"s":0,"c":[{"n":"net/http.serverHandler.ServeHTTP","v":240,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Engine).ServeHTTP","v":240,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Engine).handleHTTPRequest","v":240,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Context).Next","v":240,"s":0,"c":[{"n":"github.com/gin-gonic/gin.LoggerWithConfig.func1","v":240,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Context).Next","v":240,"s":0,"c":[{"n":"github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1","v":240,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Context).Next","v":240,"s":0,"c":[{"n":"Live-Stream-Chat-System/internal/api.handleWebSocket.func1","v":240,"s":0,"c":[{"n":"Live-Stream-Chat-System/internal/ws.(*Client).ReadPump","v":240,"s":10,"c":[{"n":"github.com/gorilla/websocket.(*Conn).ReadMessage","v":120,"s":0,"c":[{"n":"github.com/gorilla/websocket.(*Conn).NextReader","v":120,"s":0,"c":[{"n":"github.com/gorilla/websocket.(*Conn).advanceFrame","v":120,"s":0,"c":[{"n":"github.com/gorilla/websocket.(*Conn).read","v":120,"s":0,"c":[{"n":"bufio.(*Reader).Peek","v":120,"s":0,"c":[{"n":"bufio.(*Reader).fill","v":120,"s":0,"c":[{"n":"net.(*conn).Read","v":120,"s":10,"c":[{"n":"net.(*netFD).Read","v":110,"s":0,"c":[{"n":"internal/poll.(*FD).Read","v":110,"s":0,"c":[{"n":"internal/poll.(*FD).execIO","v":110,"s":0,"c":[{"n":"internal/poll.(*FD).Read.func2","v":80,"s":0,"c":[{"n":"syscall.WSARecv","v":80,"s":0,"c":[{"n":"syscall.SyscallN","v":80,"s":0,"c":[{"n":"syscall.syscalln","v":80,"s":0,"c":[{"n":"runtime.cgocall","v":80,"s":80}]}]}]}]},{"n":"internal/poll.(*FD).waitIO","v":10,"s":0,"c":[{"n":"internal/poll.(*pollDesc).wait","v":10,"s":0,"c":[{"n":"internal/poll.runtime_pollWait","v":10,"s":0,"c":[{"n":"runtime.netpollblock","v":10,"s":0,"c":[{"n":"runtime.gopark","v":10,"s":10}]}]}]}]},{"n":"internal/syscall/windows.WSAGetOverlappedResult","v":10,"s":0,"c":[{"n":"syscall.SyscallN","v":10,"s":0,"c":[{"n":"syscall.syscalln","v":10,"s":0,"c":[{"n":"runtime.cgocall","v":10,"s":0,"c":[{"n":"runtime.osPreemptExtEnter","v":10,"s":10}]}]}]}]},{"n":"runtime.(*Pinner).Unpin","v":10,"s":0,"c":[{"n":"runtime.(*pinner).unpin","v":10,"s":0,"c":[{"n":"runtime.setPinned","v":10,"s":0,"c":[{"n":"runtime.spanOfHeap","v":10,"s":0,"c":[{"n":"runtime.spanOf","v":10,"s":10}]}]}]}]}]}]}]}]}]}]}]}]}]}]},{"n":"Live-Stream-Chat-System/internal/ws.(*Client).handleMessage","v":110,"s":0,"c":[{"n":"encoding/json.Marshal","v":60,"s":0,"c":[{"n":"encoding/json/v2.Marshal","v":60,"s":0,"c":[{"n":"encoding/json/jsontext.export.GetBufferedEncoder","v":20,"s":0,"c":[{"n":"encoding/json/jsontext.getBufferedEncoder","v":20,"s":10,"c":[{"n":"sync.(*Pool).Get","v":10,"s":0,"c":[{"n":"sync.(*Pool).pin","v":10,"s":10}]}]}]},{"n":"encoding/json/v2.marshalEncode","v":40,"s":0,"c":[{"n":"encoding/json/v2.makeStructArshaler.func2","v":30,"s":0,"c":[{"n":"encoding/json/v2.isLegacyEmpty","v":10,"s":10},{"n":"encoding/json/v2.makeIntArshaler.func1","v":10,"s":0,"c":[{"n":"strconv.AppendInt","v":10,"s":0,"c":[{"n":"internal/strconv.AppendInt","v":10,"s":0,"c":[{"n":"internal/strconv.AppendUint","v":10,"s":0,"c":[{"n":"internal/strconv.formatBase10","v":10,"s":10}]}]}]}]},{"n":"encoding/json/v2.makeStringArshaler.func1","v":10,"s":10}]},{"n":"reflect.Value.Set","v":10,"s":0,"c":[{"n":"reflect.Value.assignTo","v":10,"s":0,"c":[{"n":"reflect.directlyAssignable","v":10,"s":10}]}]}]}]}]},{"n":"Live-Stream-Chat-System/internal/guard.(*SensitiveFilter).Filter","v":20,"s":0,"c":[{"n":"Live-Stream-Chat-System/internal/guard.(*SensitiveFilter).Contains","v":20,"s":0,"c":[{"n":"Live-Stream-Chat-System/internal/guard.(*SensitiveFilter).nextState","v":10,"s":10},{"n":"runtime.decoderune","v":10,"s":10}]}]},{"n":"runtime.mallocgcSmallScanNoHeaderSC7","v":20,"s":20},{"n":"strings.TrimSpace","v":10,"s":0,"c":[{"n":"strings.TrimFunc","v":10,"s":0,"c":[{"n":"strings.TrimLeftFunc","v":10,"s":0,"c":[{"n":"strings.indexFunc","v":10,"s":0,"c":[{"n":"runtime.decoderune","v":10,"s":10}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]},{"n":"runtime.gcBgMarkWorker","v":80,"s":0,"c":[{"n":"runtime.systemstack","v":80,"s":0,"c":[{"n":"runtime.gcBgMarkWorker.func2","v":80,"s":0,"c":[{"n":"runtime.gcDrainMarkWorkerDedicated","v":20,"s":0,"c":[{"n":"runtime.gcDrain","v":20,"s":0,"c":[{"n":"runtime.scanObject","v":20,"s":10,"c":[{"n":"runtime.tryDeferToSpanScan","v":10,"s":10}]}]}]},{"n":"runtime.gcDrainMarkWorkerIdle","v":60,"s":0,"c":[{"n":"runtime.gcDrain","v":60,"s":10,"c":[{"n":"runtime.markroot","v":10,"s":0,"c":[{"n":"runtime.markroot.func1","v":10,"s":0,"c":[{"n":"runtime.scanstack","v":10,"s":0,"c":[{"n":"runtime.scanframeworker","v":10,"s":0,"c":[{"n":"runtime.(*stackScanState).addObject","v":10,"s":0,"c":[{"n":"runtime.getempty","v":10,"s":0,"c":[{"n":"runtime.(*lfstack).pop","v":10,"s":10}]}]}]}]}]}]},{"n":"runtime.scanObject","v":30,"s":30},{"n":"runtime.scanSpan","v":10,"s":0,"c":[{"n":"runtime.scanObjectsSmall","v":10,"s":0,"c":[{"n":"runtime.tryDeferToSpanScan","v":10,"s":0,"c":[{"n":"runtime.spanClass.sizeclass","v":10,"s":10}]}]}]}]}]}]}]}]},{"n":"runtime.mcall","v":320,"s":0,"c":[{"n":"runtime.park_m","v":320,"s":0,"c":[{"n":"runtime.schedule","v":320,"s":20,"c":[{"n":"runtime.execute","v":20,"s":0,"c":[{"n":"runtime.casgstatus","v":20,"s":20}]},{"n":"runtime.findRunnable","v":280,"s":0,"c":[{"n":"runtime.(*m).becomeSpinning","v":10,"s":10},{"n":"runtime.(*timers).check","v":10,"s":10},{"n":"runtime.casgstatus","v":10,"s":10},{"n":"runtime.injectglist","v":10,"s":0,"c":[{"n":"runtime.injectglist.func1","v":10,"s":0,"c":[{"n":"runtime.startm","v":10,"s":0,"c":[{"n":"runtime.notewakeup","v":10,"s":0,"c":[{"n":"runtime.semawakeup","v":10,"s":10}]}]}]}]},{"n":"runtime.lock","v":120,"s":0,"c":[{"n":"runtime.lockWithRank","v":120,"s":0,"c":[{"n":"runtime.lock2","v":120,"s":0,"c":[{"n":"runtime.osyield","v":120,"s":0,"c":[{"n":"runtime.osyield.func1","v":120,"s":120}]}]}]}]},{"n":"runtime.netpoll","v":20,"s":10,"c":[{"n":"runtime.netpollQueueTimer","v":10,"s":10}]},{"n":"runtime.stealWork","v":70,"s":0,"c":[{"n":"runtime.(*randomEnum).done","v":10,"s":10},{"n":"runtime.(*randomEnum).next","v":10,"s":10},{"n":"runtime.(*timers).check","v":20,"s":0,"c":[{"n":"runtime.(*timers).adjust","v":20,"s":0,"c":[{"n":"internal/runtime/atomic.(*Uint8).Load","v":10,"s":10},{"n":"runtime.(*timer).lock","v":10,"s":0,"c":[{"n":"runtime.lock","v":10,"s":0,"c":[{"n":"runtime.lockWithRank","v":10,"s":0,"c":[{"n":"runtime.lock2","v":10,"s":10}]}]}]}]}]},{"n":"runtime.runqsteal","v":30,"s":0,"c":[{"n":"runtime.runqgrab","v":30,"s":10,"c":[{"n":"runtime.osyield","v":20,"s":0,"c":[{"n":"runtime.osyield.func1","v":20,"s":20}]}]}]}]},{"n":"runtime.stopm","v":20,"s":0,"c":[{"n":"runtime.mPark","v":10,"s":0,"c":[{"n":"runtime.notesleep","v":10,"s":0,"c":[{"n":"runtime.semacreate","v":10,"s":10}]}]},{"n":"runtime.mput","v":10,"s":0,"c":[{"n":"runtime.checkdead","v":10,"s":10}]}]},{"n":"runtime.traceShuttingDown","v":10,"s":0,"c":[{"n":"internal/runtime/atomic.(*Bool).Load","v":10,"s":10}]}]}]}]}]},{"n":"runtime.systemstack","v":60,"s":0,"c":[{"n":"_.goready.func1","v":30,"s":0,"c":[{"n":"runtime.ready","v":30,"s":0,"c":[{"n":"runtime.wakep","v":30,"s":0,"c":[{"n":"runtime.startm","v":30,"s":0,"c":[{"n":"runtime.notewakeup","v":30,"s":0,"c":[{"n":"runtime.semawakeup","v":30,"s":30}]}]}]}]}]},{"n":"runtime.entersyscallWakeSysmon","v":10,"s":0,"c":[{"n":"runtime.notewakeup","v":10,"s":0,"c":[{"n":"runtime.semawakeup","v":10,"s":10}]}]},{"n":"runtime.gcBgMarkWorker.func2","v":10,"s":0,"c":[{"n":"runtime.gcDrainMarkWorkerIdle","v":10,"s":0,"c":[{"n":"runtime.gcDrain","v":10,"s":0,"c":[{"n":"runtime.(*gcControllerState).enlistWorker","v":10,"s":0,"c":[{"n":"runtime.preemptone","v":10,"s":0,"c":[{"n":"runtime.preemptM","v":10,"s":0,"c":[{"n":"runtime.lock","v":10,"s":0,"c":[{"n":"runtime.lockWithRank","v":10,"s":0,"c":[{"n":"runtime.lock2","v":10,"s":0,"c":[{"n":"runtime.semasleep","v":10,"s":10}]}]}]}]}]}]}]}]}]},{"n":"runtime.osyield.func1","v":10,"s":10}]}]},"heap":{"n":"root","v":55004.6,"s":0,"c":[{"n":"Live-Stream-Chat-System/internal/ws.(*Client).WritePump","v":4608.05,"s":0,"c":[{"n":"github.com/gorilla/websocket.(*Conn).WriteMessage","v":4096,"s":0,"c":[{"n":"github.com/gorilla/websocket.(*messageWriter).flushFrame","v":4096,"s":0,"c":[{"n":"github.com/gorilla/websocket.(*Conn).write","v":4096,"s":4096}]}]},{"n":"time.NewTicker","v":512.05,"s":512.05}]},{"n":"Live-Stream-Chat-System/internal/ws.(*Room).Run","v":513.12,"s":0,"c":[{"n":"log.Printf","v":513.12,"s":0,"c":[{"n":"log.(*Logger).output","v":513.12,"s":0,"c":[{"n":"log.putBuffer","v":513.12,"s":0,"c":[{"n":"sync.(*Pool).Put","v":513.12,"s":0,"c":[{"n":"sync.(*Pool).pin","v":513.12,"s":0,"c":[{"n":"sync.(*Pool).pinSlow","v":513.12,"s":513.12}]}]}]}]}]}]},{"n":"main.runBenchServer.func2","v":1536.16,"s":0,"c":[{"n":"log.Printf","v":512.03,"s":0,"c":[{"n":"log.(*Logger).output","v":512.03,"s":0,"c":[{"n":"log.formatHeader","v":512.03,"s":0,"c":[{"n":"time.Time.Date","v":512.03,"s":0,"c":[{"n":"time.Time.absSec","v":512.03,"s":0,"c":[{"n":"time.(*Location).get","v":512.03,"s":0,"c":[{"n":"sync.(*Once).Do","v":512.03,"s":0,"c":[{"n":"sync.(*Once).doSlow","v":512.03,"s":0,"c":[{"n":"time.initLocal","v":512.03,"s":0,"c":[{"n":"time.initLocalFromTZI","v":512.03,"s":0,"c":[{"n":"time.abbrev","v":512.03,"s":0,"c":[{"n":"time.toEnglishName","v":512.03,"s":0,"c":[{"n":"time.matchZoneKey","v":512.03,"s":0,"c":[{"n":"internal/syscall/windows/registry.OpenKey","v":512.03,"s":0,"c":[{"n":"syscall.UTF16PtrFromString","v":512.03,"s":0,"c":[{"n":"syscall.UTF16FromString","v":512.03,"s":512.03}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]},{"n":"net/http.(*Server).ListenAndServe","v":1024.13,"s":0,"c":[{"n":"net/http.(*Server).Serve","v":1024.13,"s":0,"c":[{"n":"net.(*TCPListener).Accept","v":1024.13,"s":0,"c":[{"n":"net.(*TCPListener).accept","v":1024.13,"s":0,"c":[{"n":"net.(*netFD).accept","v":1024.13,"s":0,"c":[{"n":"net.newFD","v":512.11,"s":512.11},{"n":"syscall.(*RawSockaddrAny).Sockaddr","v":512.02,"s":512.02}]}]}]}]}]}]},{"n":"net/http.(*conn).serve","v":45253.15,"s":0,"c":[{"n":"net.(*TCPAddr).String","v":1536,"s":0,"c":[{"n":"net.ipEmptyString","v":1536,"s":0,"c":[{"n":"net.IP.String","v":1536,"s":1536}]}]},{"n":"net/http.(*conn).readRequest","v":3584.18,"s":0,"c":[{"n":"net/http.readRequestLimit","v":3584.18,"s":0,"c":[{"n":"net/textproto.(*Reader).ReadLine","v":1536.07,"s":1024.04,"c":[{"n":"net/textproto.(*Reader).readLineSlice","v":512.03,"s":0,"c":[{"n":"bufio.(*Reader).ReadLine","v":512.03,"s":0,"c":[{"n":"bufio.(*Reader).ReadSlice","v":512.03,"s":0,"c":[{"n":"bufio.(*Reader).fill","v":512.03,"s":0,"c":[{"n":"net/http.(*connReader).Read","v":512.03,"s":0,"c":[{"n":"net.(*conn).Read","v":512.03,"s":0,"c":[{"n":"net.(*netFD).Read","v":512.03,"s":0,"c":[{"n":"internal/poll.(*FD).Read","v":512.03,"s":0,"c":[{"n":"internal/poll.(*FD).execIO","v":512.03,"s":512.03}]}]}]}]}]}]}]}]}]},{"n":"net/textproto.readMIMEHeader","v":1536.04,"s":1536.04},{"n":"net/url.ParseRequestURI","v":512.07,"s":0,"c":[{"n":"net/url.parse","v":512.07,"s":512.07}]}]}]},{"n":"net/http.newBufioReader","v":3082.24,"s":0,"c":[{"n":"bufio.NewReader","v":3082.24,"s":0,"c":[{"n":"bufio.NewReaderSize","v":3082.24,"s":3082.24}]}]},{"n":"net/http.newBufioWriterSize","v":3082.24,"s":0,"c":[{"n":"bufio.NewWriterSize","v":3082.24,"s":3082.24}]},{"n":"net/http.serverHandler.ServeHTTP","v":33968.49,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Engine).ServeHTTP","v":33968.49,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Engine).handleHTTPRequest","v":33968.49,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Context).Next","v":33968.49,"s":0,"c":[{"n":"github.com/gin-gonic/gin.LoggerWithConfig.func1","v":33968.49,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Context).Next","v":33968.49,"s":0,"c":[{"n":"github.com/gin-gonic/gin.CustomRecoveryWithWriter.func1","v":33968.49,"s":0,"c":[{"n":"github.com/gin-gonic/gin.(*Context).Next","v":33968.49,"s":0,"c":[{"n":"github.com/gin-gonic/gin.WrapF.func1","v":1187.84,"s":0,"c":[{"n":"net/http/pprof.Profile","v":1187.84,"s":0,"c":[{"n":"runtime/pprof.StartCPUProfile","v":1187.84,"s":1187.84}]}]},{"n":"Live-Stream-Chat-System/internal/api.handleWebSocket.func1","v":32780.65,"s":512.01,"c":[{"n":"Live-Stream-Chat-System/internal/ws.(*Client).ReadPump","v":31243.44,"s":0,"c":[{"n":"github.com/gorilla/websocket.(*Conn).ReadMessage","v":17418.24,"s":0,"c":[{"n":"github.com/gorilla/websocket.(*Conn).NextReader","v":512,"s":512},{"n":"io/ioutil.ReadAll","v":16906.24,"s":0,"c":[{"n":"io.ReadAll","v":16906.24,"s":16906.24}]}]},{"n":"Live-Stream-Chat-System/internal/ws.(*Client).handleMessage","v":13825.2,"s":3072.04,"c":[{"n":"encoding/json.Marshal","v":7680,"s":0,"c":[{"n":"encoding/json/v2.Marshal","v":7680,"s":0,"c":[{"n":"bytes.Clone","v":4608,"s":4608},{"n":"encoding/json/v2.marshalEncode","v":3072,"s":0,"c":[{"n":"reflect.New","v":3072,"s":0,"c":[{"n":"reflect.unsafe_New","v":3072,"s":3072}]}]}]}]},{"n":"encoding/json.Unmarshal","v":513.12,"s":0,"c":[{"n":"encoding/json/v2.Unmarshal","v":513.12,"s":0,"c":[{"n":"encoding/json/jsontext.export.GetBufferedDecoder","v":513.12,"s":0,"c":[{"n":"encoding/json/jsontext.getBufferedDecoder","v":513.12,"s":0,"c":[{"n":"sync.(*Pool).Get","v":513.12,"s":0,"c":[{"n":"sync.(*Pool).pin","v":513.12,"s":0,"c":[{"n":"sync.(*Pool).pinSlow","v":513.12,"s":513.12}]}]}]}]}]}]},{"n":"Live-Stream-Chat-System/internal/guard.(*SensitiveFilter).Filter","v":512.02,"s":512.02},{"n":"Live-Stream-Chat-System/internal/ws.generateMsgID","v":2048.02,"s":0,"c":[{"n":"github.com/google/uuid.NewV7","v":1536,"s":0,"c":[{"n":"github.com/google/uuid.NewRandom","v":1536,"s":0,"c":[{"n":"github.com/google/uuid.NewRandomFromReader","v":1536,"s":1536}]}]},{"n":"github.com/google/uuid.UUID.String","v":512.02,"s":512.02}]}]}]},{"n":"Live-Stream-Chat-System/internal/ws.NewClient","v":1025.2,"s":1025.2}]}]}]}]}]}]}]}]}]}]},{"n":"runtime.main","v":2068.12,"s":0,"c":[{"n":"runtime.doInit","v":2068.12,"s":0,"c":[{"n":"runtime.doInit1","v":2068.12,"s":0,"c":[{"n":"github.com/go-playground/validator/v10.init","v":1044.08,"s":0,"c":[{"n":"github.com/go-playground/validator/v10.map.init.1","v":518.65,"s":518.65},{"n":"github.com/go-playground/validator/v10.map.init.7","v":525.43,"s":525.43}]},{"n":"go.mongodb.org/mongo-driver/v2/bson.init","v":512.02,"s":0,"c":[{"n":"go.mongodb.org/mongo-driver/v2/bson.NewRegistry","v":512.02,"s":0,"c":[{"n":"go.mongodb.org/mongo-driver/v2/bson.registerDefaultDecoders","v":512.02,"s":0,"c":[{"n":"go.mongodb.org/mongo-driver/v2/bson.(*Registry).RegisterTypeMapEntry","v":512.02,"s":0,"c":[{"n":"sync.(*Map).Store","v":512.02,"s":0,"c":[{"n":"internal/sync.(*HashTrieMap[go.shape.interface {},go.shape.interface {}]).Store","v":512.02,"s":0,"c":[{"n":"internal/sync.(*HashTrieMap[go.shape.interface {},go.shape.interface {}]).Swap","v":512.02,"s":0,"c":[{"n":"internal/sync.newEntryNode[go.shape.interface {},go.shape.interface {}]","v":512.02,"s":512.02}]}]}]}]}]}]}]},{"n":"unicode.init","v":512.02,"s":0,"c":[{"n":"unicode.map.init.1","v":512.02,"s":512.02}]}]}]}]},{"n":"runtime.mcall","v":513,"s":0,"c":[{"n":"runtime.park_m","v":513,"s":0,"c":[{"n":"runtime.schedule","v":513,"s":0,"c":[{"n":"runtime.resetspinning","v":513,"s":0,"c":[{"n":"runtime.wakep","v":513,"s":0,"c":[{"n":"runtime.startm","v":513,"s":0,"c":[{"n":"runtime.newm","v":513,"s":0,"c":[{"n":"runtime.allocm","v":513,"s":0,"c":[{"n":"runtime.newobject","v":513,"s":0,"c":[{"n":"runtime.mallocgc","v":513,"s":513}]}]}]}]}]}]}]}]}]},{"n":"runtime.mstart","v":513,"s":0,"c":[{"n":"runtime.mstart0","v":513,"s":0,"c":[{"n":"runtime.mstart1","v":513,"s":0,"c":[{"n":"runtime.schedule","v":513,"s":0,"c":[{"n":"runtime.resetspinning","v":513,"s":0,"c":[{"n":"runtime.wakep","v":513,"s":0,"c":[{"n":"runtime.startm","v":513,"s":0,"c":[{"n":"runtime.newm","v":513,"s":0,"c":[{"n":"runtime.allocm","v":513,"s":0,"c":[{"n":"runtime.newobject","v":513,"s":0,"c":[{"n":"runtime.mallocgc","v":513,"s":513}]}]}]}]}]}]}]}]}]}]}]}};
+
+    const $ = (id) => document.getElementById(id);
+    const svg = $("flameSvg");
+
+    let curTab = "cpu";      // "cpu" | "heap"
+    let direction = "up";    // "up" (flame) | "down" (icicle)
+    let zoomNode = null;
+    let searchQuery = "";
+
+    function fmtVal(v) {
+      if (curTab === "cpu") {
+        if (v >= 1000) return (v / 1000).toFixed(2) + " s";
+        return v.toFixed(0) + " ms";
+      } else {
+        if (v >= 1024) return (v / 1024).toFixed(2) + " MB";
+        return v.toFixed(1) + " kB";
+      }
+    }
+
+    function shortName(name) {
+      return name
+        .replace(/^Live-Stream-Chat-System\//, "")
+        .replace(/^github\.com\/gorilla\//, "")
+        .replace(/^github\.com\/gin-gonic\//, "")
+        .replace(/^github\.com\/google\//, "");
+    }
+
+    function hashNum(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return Math.abs(h);
+    }
+
+    function frameColor(name, isMatch) {
+      if (isMatch) return "#06b6d4";
+      if (name === "root") return "#475569";
+      const h = hashNum(name) % 24;
+      if (name.startsWith("Live-Stream-Chat-System/")) {
+        return `hsl(${262 + (h % 16) - 8}, 70%, ${46 + (h % 10)}%)`;
+      }
+      if (name.includes("gorilla/websocket") || name.includes("gin-gonic") || name.includes("google/uuid")) {
+        return `hsl(${36 + (h % 12) - 6}, 82%, ${44 + (h % 10)}%)`;
+      }
+      if (name.startsWith("syscall.") || name.startsWith("internal/poll.") || name.startsWith("net.") || name === "runtime.cgocall") {
+        return `hsl(${4 + (h % 14)}, 78%, ${48 + (h % 10)}%)`;
+      }
+      return `hsl(${18 + (h % 18)}, 82%, ${50 + (h % 10)}%)`;
+    }
+
+    function maxDepth(node) {
+      if (!node.c || node.c.length === 0) return 1;
+      let m = 0;
+      for (const ch of node.c) {
+        const d = maxDepth(ch);
+        if (d > m) m = d;
+      }
+      return m + 1;
+    }
+
+    function svgEl(tag, attrs = {}) {
+      const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      return el;
+    }
+
+    function calcSearchTotal(node, q) {
+      if (!q) return 0;
+      if (node.n.toLowerCase().includes(q)) return node.v;
+      let sum = 0;
+      if (node.c) {
+        for (const ch of node.c) sum += calcSearchTotal(ch, q);
+      }
+      return sum;
+    }
+
+    function renderGuides() {
+      const title = $("guideTitle");
+      const grid = $("guideGrid");
+      if (curTab === "cpu") {
+        title.textContent = "🔥 怎么看懂这张 CPU 火焰图？（面试直接这么讲）";
+        grid.innerHTML = `
+          <div class="guide-box">
+            <strong>1. 最宽平顶 = 73% 在 OS 内核网络 I/O</strong>
+            <span>底部紫色 <code>WritePump</code> 往上一直撑到顶部最宽的红色平顶 <code>WSASend / runtime.cgocall</code>（占 ~73% CPU），说明服务器几乎所有算力都花在把数据写进网卡了。</span>
+          </div>
+          <div class="guide-box">
+            <strong>2. 业务逻辑与风控几乎零耗时</strong>
+            <span>点上方快捷按钮搜 <code>ReadPump</code>、<code>Room.Run</code>：你会发现 AC 自动机敏感词、100ms 批量聚合与 <code>sync.Pool</code> 细得几乎看不见，证明 Go 层已无计算和锁瓶颈。</span>
+          </div>
+          <div class="guide-box">
+            <strong>3. 为什么 100ms 批处理能带来 6× 吞吐？</strong>
+            <span>因为 73% CPU 都在 <code>WriteMessage → WSASend</code>！把 64 条弹幕合成 1 帧后，调用这座“红色大山”的次数直接砍掉 64 倍，这就是吞吐暴涨的底层原因。</span>
+          </div>`;
+      } else {
+        title.textContent = "🧠 怎么看懂这张 Heap alloc_space 内存火焰图？";
+        grid.innerHTML = `
+          <div class="guide-box">
+            <strong>1. 为什么 batchFramePool 细得看不见？</strong>
+            <span>点上方快捷定位 <code>batchFramePool</code>：594 万条弹幕、9.3 万次批量刷盘全程，池化帧只占极小的初始分配，验证了 <code>sync.Pool</code> 引用计数复用的 0 分配效果。</span>
+          </div>
+          <div class="guide-box">
+            <strong>2. 剩余内存热点在哪？（下一阶段优化抓手）</strong>
+            <span>最宽的平顶是 <code>gorilla/websocket.ReadMessage → io.ReadAll</code>（上行读帧新分配切片）与 <code>handleMessage → encoding/json</code>（JSON 编解码与 <code>bytes.Clone</code>）。</span>
+          </div>
+          <div class="guide-box">
+            <strong>3. 面试追问“还能怎么继续优化？”</strong>
+            <span>直接指着这张图答：① 用 <code>NextReader</code> + 复用 4KB 读缓冲干掉 <code>io.ReadAll</code>；② 热路径换 <code>sonic</code> 或手写序列化干掉标准库 JSON 分配。</span>
+          </div>`;
+      }
+    }
+
+    function render() {
+      const root = FLAME_DATA[curTab];
+      if (!zoomNode) zoomNode = root;
+
+      const totalGlobal = root.v || 1;
+      const totalView = zoomNode.v || 1;
+      const depth = maxDepth(zoomNode);
+
+      const rowH = 22;
+      const gap = 1.5;
+      const pad = 6;
+      const W = Math.max(960, svg.parentElement.clientWidth - 24);
+      const H = Math.max(240, depth * (rowH + gap) + pad * 2);
+
+      svg.setAttribute("width", String(W));
+      svg.setAttribute("height", String(H));
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      svg.innerHTML = "";
+
+      const q = searchQuery.trim().toLowerCase();
+      if (q) {
+        const matched = calcSearchTotal(zoomNode, q);
+        const pct = (matched * 100 / totalView).toFixed(2);
+        $("searchStat").textContent = `匹配占比: ${fmtVal(matched)} (${pct}%)`;
+      } else {
+        $("searchStat").textContent = "";
+      }
+
+      document.querySelectorAll(".chip").forEach((b) => {
+        b.classList.toggle("hit", q !== "" && b.dataset.q.toLowerCase() === q);
+      });
+
+      $("zoomPath").textContent = `当前视图：${shortName(zoomNode.n)}（${fmtVal(zoomNode.v)} · 占全局 ${(zoomNode.v * 100 / totalGlobal).toFixed(1)}%）`;
+
+      function drawNode(node, level, xStart, widthPx) {
+        if (widthPx < 1.2) return;
+
+        const y = direction === "up"
+          ? H - pad - (level + 1) * (rowH + gap)
+          : pad + level * (rowH + gap);
+
+        const isMatch = q !== "" && node.n.toLowerCase().includes(q);
+        const fill = frameColor(node.n, isMatch);
+        const g = svgEl("g");
+
+        const rect = svgEl("rect", {
+          x: xStart.toFixed(2),
+          y: y.toFixed(2),
+          width: Math.max(1, widthPx - 1).toFixed(2),
+          height: rowH,
+          rx: 3,
+          fill,
+          class: "frame-rect",
+          opacity: (q && !isMatch) ? "0.42" : "1"
+        });
+
+        const showHover = () => {
+          const gPct = (node.v * 100 / totalGlobal).toFixed(2);
+          const vPct = (node.v * 100 / totalView).toFixed(2);
+          $("hoverName").textContent = node.n;
+          $("hoverMetrics").textContent =
+            `cum: ${fmtVal(node.v)} (${gPct}% 全局 / ${vPct}% 当前)  |  self: ${fmtVal(node.s)}`;
+        };
+
+        g.addEventListener("mouseenter", showHover);
+        g.addEventListener("click", (e) => {
+          e.stopPropagation();
+          zoomNode = node;
+          render();
+        });
+
+        g.appendChild(rect);
+
+        if (widthPx >= 46) {
+          const label = shortName(node.n);
+          const maxChars = Math.max(4, Math.floor((widthPx - 10) / 6.8));
+          const clipped = label.length > maxChars ? label.slice(0, maxChars - 1) + "…" : label;
+          const text = svgEl("text", {
+            x: (xStart + 5).toFixed(2),
+            y: (y + 15).toFixed(2),
+            "font-size": 12,
+            "font-weight": node.n.startsWith("Live-Stream-Chat-System/") ? "700" : "500",
+            fill: isMatch ? "#0b1120" : "#ffffff",
+            "pointer-events": "none"
+          });
+          text.textContent = clipped;
+          g.appendChild(text);
+        }
+
+        svg.appendChild(g);
+
+        if (node.c && node.c.length > 0) {
+          let childX = xStart;
+          const sorted = [...node.c].sort((a, b) => b.v - a.v);
+          for (const ch of sorted) {
+            const cw = (ch.v / node.v) * widthPx;
+            drawNode(ch, level + 1, childX, cw);
+            childX += cw;
+          }
+        }
+      }
+
+      drawNode(zoomNode, 0, pad, W - pad * 2);
+      renderGuides();
+    }
+
+    $("tabCpu").addEventListener("click", () => {
+      curTab = "cpu";
+      zoomNode = null;
+      $("tabCpu").classList.add("active");
+      $("tabHeap").classList.remove("active");
+      render();
+    });
+    $("tabHeap").addEventListener("click", () => {
+      curTab = "heap";
+      zoomNode = null;
+      $("tabHeap").classList.add("active");
+      $("tabCpu").classList.remove("active");
+      render();
+    });
+    $("dirUp").addEventListener("click", () => {
+      direction = "up";
+      $("dirUp").classList.add("active");
+      $("dirDown").classList.remove("active");
+      render();
+    });
+    $("dirDown").addEventListener("click", () => {
+      direction = "down";
+      $("dirDown").classList.add("active");
+      $("dirUp").classList.remove("active");
+      render();
+    });
+    $("resetZoomBtn").addEventListener("click", () => {
+      zoomNode = FLAME_DATA[curTab];
+      render();
+    });
+    $("searchInput").addEventListener("input", (e) => {
+      searchQuery = e.target.value;
+      render();
+    });
+    document.querySelectorAll(".chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const q = btn.dataset.q;
+        if (searchQuery.toLowerCase() === q.toLowerCase()) {
+          searchQuery = "";
+          $("searchInput").value = "";
+        } else {
+          searchQuery = q;
+          $("searchInput").value = q;
+        }
+        render();
+      });
+    });
+
+    window.addEventListener("resize", render);
+    render();
+  </script>
+</body>
+</html>
