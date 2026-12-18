@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"Live-Stream-Chat-System/internal/api"
+	"Live-Stream-Chat-System/internal/guard"
 	"Live-Stream-Chat-System/internal/ws"
 
 	"github.com/gin-gonic/gin"
@@ -47,6 +48,23 @@ func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, msg string
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("timeout waiting for: %s", msg)
+}
+
+// decodeWSFrame 兼容解析服务端下发的单条 JSON 对象 {...} 与批量聚合数组帧 [{...},{...}]
+func decodeWSFrame(raw []byte) ([]ws.Message, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(trimmed, "[") {
+		var list []ws.Message
+		if err := json.Unmarshal([]byte(trimmed), &list); err != nil {
+			return nil, err
+		}
+		return list, nil
+	}
+	var single ws.Message
+	if err := json.Unmarshal([]byte(trimmed), &single); err != nil {
+		return nil, err
+	}
+	return []ws.Message{single}, nil
 }
 
 func TestRoomBroadcastAndIsolation(t *testing.T) {
@@ -133,17 +151,24 @@ func TestSlowClientBackpressure(t *testing.T) {
 	}()
 
 	received := 0
+	frames := 0
 	_ = fastConn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	for received < totalMsgs {
-		if _, _, err := fastConn.ReadMessage(); err != nil {
+		_, raw, err := fastConn.ReadMessage()
+		if err != nil {
 			t.Fatalf("fast client blocked/failed at msg %d/%d: %v", received, totalMsgs, err)
 		}
-		received++
+		msgs, err := decodeWSFrame(raw)
+		if err != nil {
+			t.Fatalf("fast client decode frame failed: %v", err)
+		}
+		frames++
+		received += len(msgs)
 	}
 	if err := <-errCh; err != nil {
 		t.Fatalf("fast client send error: %v", err)
 	}
-	t.Logf("fast client received all %d messages in %v despite slow client in same room", totalMsgs, time.Since(start))
+	t.Logf("fast client received all %d messages in %d WS frames (%v) despite slow client in same room", totalMsgs, frames, time.Since(start))
 
 	// 断开两个连接，确认空房间正常回收
 	_ = slowConn.Close()
@@ -395,37 +420,51 @@ func TestRateLimitBlocksBurstAndNotifiesSenderOnly(t *testing.T) {
 		}
 	}
 
-	// A 应收到 3 条正常弹幕 + 2 条限流提示（限流提示直接写 c.send，可能早于 Room.Run 异步投递到达，故按类别统计）
+	// A 应收到 3 条正常弹幕（可能被 100ms 批处理合并为 1 帧）+ 2 条限流提示
 	normalCount, noticeCount := 0, 0
-	for i := 0; i < 5; i++ {
+	for normalCount+noticeCount < 5 {
 		_ = clientA.SetReadDeadline(time.Now().Add(2 * time.Second))
 		_, raw, err := clientA.ReadMessage()
 		if err != nil {
-			t.Fatalf("clientA read %d failed: %v", i, err)
+			t.Fatalf("clientA read failed (normal=%d notice=%d): %v", normalCount, noticeCount, err)
 		}
-		var m ws.Message
-		_ = json.Unmarshal(raw, &m)
-		if m.UserID == 0 {
-			noticeCount++
-		} else {
-			normalCount++
+		msgs, err := decodeWSFrame(raw)
+		if err != nil {
+			t.Fatalf("clientA decode failed: %v", err)
+		}
+		for _, m := range msgs {
+			if m.UserID == 0 {
+				noticeCount++
+			} else {
+				normalCount++
+			}
 		}
 	}
 	if normalCount != 3 || noticeCount != 2 {
 		t.Fatalf("expected 3 normal msgs + 2 rate-limit notices for clientA, got normal=%d notice=%d", normalCount, noticeCount)
 	}
 
-	// B 只应收到前 3 条正常弹幕，绝不收到限流提示或超频弹幕
-	for i := 1; i <= 3; i++ {
+	// B 只应收到前 3 条正常弹幕（可能合并在 1 个批量帧里），绝不收到限流提示或超频弹幕
+	var gotB []ws.Message
+	for len(gotB) < 3 {
 		_ = clientB.SetReadDeadline(time.Now().Add(2 * time.Second))
 		_, raw, err := clientB.ReadMessage()
 		if err != nil {
-			t.Fatalf("clientB read %d failed: %v", i, err)
+			t.Fatalf("clientB read failed (got %d/3): %v", len(gotB), err)
 		}
-		var m ws.Message
-		_ = json.Unmarshal(raw, &m)
-		if m.Content != fmt.Sprintf("burst-%d", i) {
-			t.Fatalf("clientB msg %d expected burst-%d, got %q", i, i, m.Content)
+		msgs, err := decodeWSFrame(raw)
+		if err != nil {
+			t.Fatalf("clientB decode failed: %v", err)
+		}
+		gotB = append(gotB, msgs...)
+	}
+	if len(gotB) != 3 {
+		t.Fatalf("clientB expected exactly 3 messages, got %d", len(gotB))
+	}
+	for i, m := range gotB {
+		want := fmt.Sprintf("burst-%d", i+1)
+		if m.Content != want {
+			t.Fatalf("clientB msg %d expected %q, got %q", i+1, want, m.Content)
 		}
 	}
 	_ = clientB.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
@@ -597,12 +636,19 @@ func TestMsgIDOverrideAndKafkaEventPublishing(t *testing.T) {
 		}
 	}
 
-	// 读取 2 条正常弹幕 + 1 条限流提示
-	for i := 0; i < 3; i++ {
+	// 读取 2 条正常弹幕（可能合并为 1 帧）+ 1 条限流提示
+	received := 0
+	for received < 3 {
 		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-		if _, _, err := conn.ReadMessage(); err != nil {
-			t.Fatalf("read %d failed: %v", i, err)
+		_, raw, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("read failed (received=%d/3): %v", received, err)
 		}
+		msgs, err := decodeWSFrame(raw)
+		if err != nil {
+			t.Fatalf("decode failed: %v", err)
+		}
+		received += len(msgs)
 	}
 
 	events := pub.Snapshot()
@@ -654,4 +700,117 @@ func TestFallbackHistoryReaderBackfillsRedisOnCacheMiss(t *testing.T) {
 	if first.Content != "old-1" || second.Content != "old-2" {
 		t.Fatalf("expected chronological backfill [old-1, old-2], got [%s, %s]", first.Content, second.Content)
 	}
+}
+
+func TestSensitiveFilterMasksBroadcastHistoryAndKafka(t *testing.T) {
+	hub := ws.NewHub()
+	store := newMemoryHistoryStore(10)
+	pub := &memoryEventPublisher{}
+	hub.SetHistorySaver(store)
+	hub.SetEventPublisher(pub)
+	hub.SetContentFilter(guard.NewSensitiveFilter([]string{"外挂", "sb"}))
+
+	srv := httptest.NewServer(api.NewRouter(hub, store))
+	defer srv.Close()
+
+	connA := dialWS(t, srv.URL, 9501, 951)
+	defer connA.Close()
+	connB := dialWS(t, srv.URL, 9501, 952)
+	defer connB.Close()
+	waitUntil(t, 2*time.Second, func() bool { return hub.OnlineCount(9501) == 2 }, "2 clients in room 9501")
+
+	raw := `{"content":"别开外挂了，真SB！","color":"#ffffff"}`
+	if err := connA.WriteMessage(websocket.TextMessage, []byte(raw)); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+
+	const wantContent = "别开**了，真**！"
+
+	// 1. 实时广播（A、B 均应收到脱敏后的弹幕）
+	for name, conn := range map[string]*websocket.Conn{"A": connA, "B": connB} {
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("client %s read failed: %v", name, err)
+		}
+		var got ws.Message
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatalf("client %s unmarshal failed: %v", name, err)
+		}
+		if got.Content != wantContent {
+			t.Fatalf("client %s expected masked %q, got %q", name, wantContent, got.Content)
+		}
+	}
+
+	// 2. 历史缓存（/api/history 底层读取到的也必须是脱敏内容）
+	hist, _ := store.Recent(context.Background(), 9501, 10)
+	if len(hist) != 1 {
+		t.Fatalf("expected 1 history record, got %d", len(hist))
+	}
+	var histMsg ws.Message
+	_ = json.Unmarshal(hist[0], &histMsg)
+	if histMsg.Content != wantContent {
+		t.Fatalf("history expected masked %q, got %q", wantContent, histMsg.Content)
+	}
+
+	// 3. Kafka 异步落库事件（落盘 MySQL 前即已脱敏）
+	events := pub.Snapshot()
+	if len(events) != 1 {
+		t.Fatalf("expected 1 kafka event, got %d", len(events))
+	}
+	var kafkaMsg ws.Message
+	_ = json.Unmarshal(events[0].payload, &kafkaMsg)
+	if kafkaMsg.Content != wantContent {
+		t.Fatalf("kafka event expected masked %q, got %q", wantContent, kafkaMsg.Content)
+	}
+}
+
+func TestBatchBroadcastMergesBurstEndToEnd(t *testing.T) {
+	hub := ws.NewHub()
+	hub.SetBatchConfig(80*time.Millisecond, 64)
+	srv := httptest.NewServer(api.NewRouter(hub, nil))
+	defer srv.Close()
+
+	connA := dialWS(t, srv.URL, 9601, 961)
+	defer connA.Close()
+	connB := dialWS(t, srv.URL, 9601, 962)
+	defer connB.Close()
+	waitUntil(t, 2*time.Second, func() bool { return hub.OnlineCount(9601) == 2 }, "2 clients in room 9601")
+
+	const total = 15
+	for i := 0; i < total; i++ {
+		raw := fmt.Sprintf(`{"content":"storm-%d","color":"#38bdf8"}`, i)
+		if err := connA.WriteMessage(websocket.TextMessage, []byte(raw)); err != nil {
+			t.Fatalf("write %d failed: %v", i, err)
+		}
+	}
+
+	var got []ws.Message
+	frames := 0
+	_ = connB.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for len(got) < total {
+		_, raw, err := connB.ReadMessage()
+		if err != nil {
+			t.Fatalf("connB read failed (got %d/%d): %v", len(got), total, err)
+		}
+		msgs, err := decodeWSFrame(raw)
+		if err != nil {
+			t.Fatalf("decode frame failed: %v", err)
+		}
+		frames++
+		got = append(got, msgs...)
+	}
+	if len(got) != total {
+		t.Fatalf("expected %d messages, got %d", total, len(got))
+	}
+	if frames >= total {
+		t.Fatalf("expected batch aggregation to reduce WS frame count below %d, got %d frames", total, frames)
+	}
+	for i, m := range got {
+		want := fmt.Sprintf("storm-%d", i)
+		if m.Content != want {
+			t.Fatalf("msg[%d] expected %q, got %q", i, want, m.Content)
+		}
+	}
+	t.Logf("merged %d burst messages into %d WebSocket frame(s)", total, frames)
 }

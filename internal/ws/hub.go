@@ -3,6 +3,7 @@ package ws
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 // Hub 负责管理全服所有活跃直播间（roomID -> *Room）
@@ -12,8 +13,12 @@ type Hub struct {
 	rooms          map[int64]*Room // 活跃房间表
 	HistorySaver   HistorySaver
 	RateLimiter    RateLimiter
+	ContentFilter  ContentFilter
 	MessageBus     MessageBus
 	EventPublisher EventPublisher
+
+	batchWindow  time.Duration
+	maxBatchSize int
 }
 
 type HistorySaver interface {
@@ -22,6 +27,11 @@ type HistorySaver interface {
 
 type RateLimiter interface {
 	Allow(ctx context.Context, userID int64) (bool, error)
+}
+
+// ContentFilter 抽象敏感词过滤器（如 AC 自动机），在序列化、广播与落盘前对弹幕内容统一脱敏
+type ContentFilter interface {
+	Filter(text string) (filtered string, hit bool)
 }
 
 type MessageBus interface {
@@ -34,10 +44,12 @@ type EventPublisher interface {
 	PublishEvent(ctx context.Context, roomID int64, payload []byte) error
 }
 
-// NewHub 创建全局房间管理器
+// NewHub 创建全局房间管理器（默认开启 100ms / 64 条批量聚合广播）
 func NewHub() *Hub {
 	return &Hub{
-		rooms: make(map[int64]*Room),
+		rooms:        make(map[int64]*Room),
+		batchWindow:  DefaultBatchWindow,
+		maxBatchSize: DefaultMaxBatchSize,
 	}
 }
 
@@ -59,7 +71,7 @@ func (h *Hub) GetOrCreateRoom(roomID int64) *Room {
 	}
 
 	// 3. 确实不存在（或旧房间刚空置关闭）：创建新房间并存入 map，释放锁后再启动协程减少持锁时间
-	room := NewRoom(roomID, h.MessageBus, h.removeRoom)
+	room := NewRoomWithBatch(roomID, h.MessageBus, h.removeRoom, h.batchWindow, h.maxBatchSize)
 	h.rooms[roomID] = room
 	h.mu.Unlock()
 
@@ -73,6 +85,7 @@ func (h *Hub) GetOrCreateRoom(roomID int64) *Room {
 func (h *Hub) Join(roomID int64, c *Client) *Room {
 	c.HistorySaver = h.GetHistorySaver()
 	c.RateLimiter = h.GetRateLimiter()
+	c.ContentFilter = h.GetContentFilter()
 	c.MessageBus = h.GetMessageBus()
 	c.EventPublisher = h.GetEventPublisher()
 	for {
@@ -119,6 +132,18 @@ func (h *Hub) GetRateLimiter() RateLimiter {
 	return h.RateLimiter
 }
 
+func (h *Hub) SetContentFilter(f ContentFilter) {
+	h.mu.Lock()
+	h.ContentFilter = f
+	h.mu.Unlock()
+}
+
+func (h *Hub) GetContentFilter() ContentFilter {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.ContentFilter
+}
+
 func (h *Hub) SetMessageBus(bus MessageBus) {
 	h.mu.Lock()
 	h.MessageBus = bus
@@ -141,6 +166,24 @@ func (h *Hub) GetEventPublisher() EventPublisher {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.EventPublisher
+}
+
+// SetBatchConfig 配置新建房间的批量聚合参数（window <= 0 时关闭聚合，退回逐条直发，便于压测对比）
+func (h *Hub) SetBatchConfig(window time.Duration, maxSize int) {
+	if window > 0 && maxSize <= 0 {
+		maxSize = DefaultMaxBatchSize
+	}
+	h.mu.Lock()
+	h.batchWindow = window
+	h.maxBatchSize = maxSize
+	h.mu.Unlock()
+}
+
+// GetBatchConfig 读取当前 Hub 的批量聚合配置
+func (h *Hub) GetBatchConfig() (time.Duration, int) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.batchWindow, h.maxBatchSize
 }
 
 // RoomCount 返回当前活跃房间总数（用于监控与测试验证空房间回收）

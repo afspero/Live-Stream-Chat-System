@@ -1,0 +1,1382 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AC 自动机（Aho-Corasick）三阶段交互动画</title>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --secondary: #f1f5f9;
+      --secondary-foreground: #0f172a;
+      --border: #cbd5e1;
+      --card-border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --code-foreground: #1d4ed8;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+      --chart-1: #2563eb;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --card: #131c31;
+        --secondary: #1e293b;
+        --secondary-foreground: #f1f5f9;
+        --border: #334155;
+        --card-border: #1e293b;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --code-foreground: #60a5fa;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --success: #4ade80;
+        --warning: #fbbf24;
+        --error: #f87171;
+        --chart-1: #60a5fa;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 16px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--muted-foreground);
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--code-foreground);
+      font-size: 12px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .row-between {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .input-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+
+    @media (max-width: 720px) {
+      .input-grid { grid-template-columns: 1fr; }
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted-foreground);
+      margin-bottom: 4px;
+    }
+
+    .field input[type="text"] {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--background);
+      color: var(--foreground);
+      font-size: 14px;
+      outline: none;
+    }
+
+    .field input[type="text"]:focus {
+      border-color: var(--primary);
+    }
+
+    button {
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--foreground);
+      transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover:not(:disabled) { opacity: 0.88; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+
+    .btn-secondary {
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+    }
+
+    .btn-muted {
+      color: var(--muted-foreground);
+    }
+
+    .divider {
+      border-top: 1px solid var(--card-border);
+      padding-top: 10px;
+      margin-top: 10px;
+    }
+
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 170px;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--primary);
+    }
+
+    select {
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      background: var(--background);
+      border: 1px solid var(--border);
+      color: var(--foreground);
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted-foreground);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-label input { accent-color: var(--primary); }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .narrator {
+      border-left: 4px solid var(--primary);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .step-title {
+      margin: 6px 0 4px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .step-desc {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted-foreground);
+      line-height: 1.6;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted-foreground);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--muted-foreground);
+    }
+
+    .bfs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--background);
+      border: 1px solid var(--card-border);
+      font-size: 12px;
+      margin-top: 10px;
+    }
+
+    .hidden { display: none !important; }
+
+    .bfs-pill {
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    .svg-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border-radius: 8px;
+      background: var(--background);
+      border: 1px solid var(--card-border);
+      margin-top: 10px;
+    }
+
+    .svg-wrap svg {
+      display: block;
+      margin: 0 auto;
+    }
+
+    .tape-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .preview-pill {
+      font-weight: 700;
+      color: var(--foreground);
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--background);
+      border: 1px solid var(--card-border);
+    }
+
+    .char-tape {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px;
+      padding-top: 22px;
+      padding-bottom: 4px;
+      min-height: 82px;
+    }
+
+    .char-cell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 56px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--background);
+      user-select: none;
+      transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .char-ptr {
+      position: absolute;
+      top: -20px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+      white-space: nowrap;
+    }
+
+    .char-main {
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .char-sub {
+      font-size: 12px;
+      margin-top: 4px;
+      line-height: 1;
+      color: var(--muted-foreground);
+    }
+
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -24; }
+    }
+    .fail-active {
+      stroke-dasharray: 6 4;
+      animation: dashFlow 0.7s linear infinite;
+    }
+    .node-group {
+      transition: opacity 0.25s ease;
+    }
+    .cursor-ring {
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+
+    <!-- 顶部标题 + 预设切换 -->
+    <header class="header">
+      <div>
+        <h1>AC 自动机三阶段原理动画</h1>
+        <p class="subtitle">
+          严格对应 <code>internal/guard/sensitive.go</code>：
+          ① <code>insert</code> 建 Trie → ② <code>buildFail</code> BFS 建失配指针与 <code>maxLen</code> 传播 → ③ <code>Filter</code> 摊还 O(N) 扫描打码（支持快捷键：<code>空格</code> 播放/暂停，<code>←</code> <code>→</code> 单步）
+        </p>
+      </div>
+      <div class="row" id="presetBar">
+        <button data-preset="live" class="preset-btn">直播间中文实战</button>
+        <button data-preset="suffix" class="preset-btn">fail 后缀传播</button>
+        <button data-preset="overlap" class="preset-btn">相邻重叠词</button>
+      </div>
+    </header>
+
+    <!-- 自定义词库与弹幕输入 -->
+    <section class="card">
+      <div class="input-grid">
+        <div class="field">
+          <label for="dictInput">敏感词库（逗号分隔，自动忽略大小写）</label>
+          <input id="dictInput" type="text" />
+        </div>
+        <div class="field">
+          <label for="textInput">待检测弹幕</label>
+          <input id="textInput" type="text" />
+        </div>
+        <div>
+          <button id="applyBtn" class="btn-primary" style="padding: 9px 16px;">重新生成动画</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 阶段导航 + 播放控制条 -->
+    <section class="card">
+      <div class="row-between">
+        <div class="row" id="phaseTabs">
+          <button data-phase="1" class="phase-tab">阶段 1：建 Trie 树</button>
+          <button data-phase="2" class="phase-tab">阶段 2：BFS 建 fail &amp; maxLen</button>
+          <button data-phase="3" class="phase-tab">阶段 3：扫描弹幕与打码</button>
+        </div>
+
+        <label class="checkbox-label">
+          <input id="showRootFail" type="checkbox" />
+          显示指向 root 的 fail 边
+        </label>
+      </div>
+
+      <div class="row divider">
+        <button id="prevBtn" class="btn-secondary">上一步</button>
+        <button id="playBtn" class="btn-primary" style="min-width: 82px;">▶ 播放</button>
+        <button id="nextBtn" class="btn-secondary">下一步</button>
+        <button id="resetBtn" class="btn-muted">重置</button>
+
+        <div class="slider-wrap">
+          <input id="stepSlider" type="range" min="0" max="0" value="0" />
+          <span id="stepCounter" class="mono" style="font-size: 12px; color: var(--muted-foreground); white-space: nowrap;">
+            0 / 0
+          </span>
+        </div>
+
+        <label class="row" style="font-size: 12px; color: var(--muted-foreground);">
+          速度
+          <select id="speedSelect">
+            <option value="1500">0.5× 慢速精讲</option>
+            <option value="950" selected>1× 标准</option>
+            <option value="500">2× 快速</option>
+            <option value="220">4× 极速</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <!-- 主讲解卡片 -->
+    <section id="narratorCard" class="card narrator">
+      <div class="row-between">
+        <span id="phaseBadge" class="badge"></span>
+        <span id="codeRef" class="mono" style="font-size: 12px; color: var(--muted-foreground);"></span>
+      </div>
+      <p id="stepTitle" class="step-title"></p>
+      <p id="stepDesc" class="step-desc"></p>
+    </section>
+
+    <!-- 核心可视化区域：SVG Trie + fail 指针图 -->
+    <section class="card">
+      <div class="row-between">
+        <div class="legend">
+          <span class="legend-item">
+            <span style="width: 18px; height: 2px; background: var(--foreground); display: inline-block;"></span>
+            Trie 转移边
+          </span>
+          <span class="legend-item">
+            <span style="width: 18px; height: 0; border-top: 2px dashed var(--warning); display: inline-block;"></span>
+            fail 失配指针
+          </span>
+          <span class="legend-item">
+            <span style="width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--error); background: color-mix(in srgb, var(--error) 18%, transparent); display: inline-block;"></span>
+            命中节点（maxLen &gt; 0）
+          </span>
+          <span class="legend-item">
+            <span style="width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--primary); display: inline-block;"></span>
+            当前状态指针 cur
+          </span>
+        </div>
+
+        <div class="stats mono">
+          <span>弹幕长度 N=<strong id="statN" style="color: var(--foreground);">0</strong></span>
+          <span>已扫字符=<strong id="statScanned" style="color: var(--foreground);">0</strong></span>
+          <span>累计 fail 跳转=<strong id="statFails" style="color: var(--warning);">0</strong></span>
+          <span>命中次数=<strong id="statHits" style="color: var(--error);">0</strong></span>
+        </div>
+      </div>
+
+      <!-- BFS 队列展示栏 -->
+      <div id="bfsQueueBar" class="bfs-bar hidden">
+        <span style="color: var(--muted-foreground); font-weight: 600;">BFS 队列：</span>
+        <div id="bfsQueueItems" class="row"></div>
+      </div>
+
+      <!-- SVG 画布 -->
+      <div class="svg-wrap">
+        <svg id="acSvg" width="880" height="360" viewBox="0 0 880 360">
+          <defs>
+            <marker id="arrowTrie" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--muted-foreground)"></path>
+            </marker>
+            <marker id="arrowTrieActive" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--primary)"></path>
+            </marker>
+            <marker id="arrowFail" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--warning)"></path>
+            </marker>
+            <marker id="arrowFailActive" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--error)"></path>
+            </marker>
+          </defs>
+          <g id="layerTrieEdges"></g>
+          <g id="layerFailEdges"></g>
+          <g id="layerNodes"></g>
+          <g id="layerCursor"></g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- 底部：弹幕字符带 + 实时脱敏结果 -->
+    <section class="card">
+      <div class="row-between">
+        <h2 class="tape-title">弹幕字符带（按 rune 扫描，从左到右仅走一遍，绝不回退）</h2>
+        <div style="font-size: 12px; color: var(--muted-foreground);">
+          实时脱敏输出：
+          <span id="maskedPreview" class="mono preview-pill"></span>
+        </div>
+      </div>
+
+      <div id="charTape" class="char-tape"></div>
+    </section>
+
+  </div>
+
+  <script>
+    (() => {
+      const PRESETS = {
+        live: {
+          words: "傻逼, 大傻逼, 外挂, sb",
+          text: "别开外挂，大傻逼SB！"
+        },
+        suffix: {
+          words: "abcd, bc, wxyz, xy",
+          text: "1wxy2abce"
+        },
+        overlap: {
+          words: "ab, bc, cd",
+          text: "xabcdy"
+        }
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      let state = {
+        preset: "live",
+        nodes: [],
+        steps: [],
+        stepIdx: 0,
+        playing: false,
+        timer: null,
+        phaseStart: { 1: 0, 2: 0, 3: 0 },
+        runes: []
+      };
+
+      function parseWords(raw) {
+        return raw
+          .split(/[,，\n\r]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 12);
+      }
+
+      function buildSimulation(words, text) {
+        const runes = Array.from(text);
+        const nodes = [];
+        const steps = [];
+
+        function createNode(ch, parentId, depth, pathStr) {
+          const node = {
+            id: nodes.length,
+            ch,
+            parentId,
+            depth,
+            pathStr,
+            children: new Map(),
+            finalFail: 0,
+            finalMaxLen: 0,
+            x: 0,
+            y: 0
+          };
+          nodes.push(node);
+          return node;
+        }
+
+        const root = createNode("root", -1, 0, "root");
+
+        const visibleNodes = new Set([0]);
+        const currentFail = new Map();
+        const currentMaxLen = new Map([[0, 0]]);
+        const propagatedNodes = new Set();
+        const maskedSet = new Set();
+
+        function snap(opts) {
+          steps.push({
+            phase: opts.phase,
+            title: opts.title,
+            desc: opts.desc,
+            codeRef: opts.codeRef || "",
+            visibleNodes: new Set(visibleNodes),
+            fails: new Map(currentFail),
+            maxLens: new Map(currentMaxLen),
+            propagated: new Set(propagatedNodes),
+            curNode: opts.curNode ?? 0,
+            activeEdge: opts.activeEdge || null,
+            activeFailEdge: opts.activeFailEdge || null,
+            highlightHitNode: opts.highlightHitNode ?? -1,
+            bfsQueue: opts.bfsQueue ? [...opts.bfsQueue] : [],
+            bfsHead: opts.bfsHead ?? -1,
+            scanIndex: opts.scanIndex ?? -1,
+            justMasked: opts.justMasked ? [...opts.justMasked] : [],
+            maskedSet: new Set(maskedSet),
+            failJumpCount: opts.failJumpCount ?? 0,
+            hitCount: opts.hitCount ?? 0
+          });
+        }
+
+        // ==================== 阶段 1：建 Trie 树 ====================
+        const phase1Start = 0;
+        snap({
+          phase: 1,
+          title: "初始化根节点 root",
+          desc: "AC 自动机的第一步是把所有敏感词合并成一棵 Trie（前缀树）。共用前缀的词会共享节点，节省内存。",
+          codeRef: "NewSensitiveFilter → root",
+          curNode: 0
+        });
+
+        for (const rawWord of words) {
+          const wRunes = Array.from(rawWord);
+          let cur = root;
+          for (let idx = 0; idx < wRunes.length; idx++) {
+            const r = wRunes[idx].toLowerCase();
+            let childId = cur.children.get(r);
+            let created = false;
+            if (childId === undefined) {
+              const pathStr = cur.id === 0 ? r : cur.pathStr + r;
+              const child = createNode(r, cur.id, cur.depth + 1, pathStr);
+              cur.children.set(r, child.id);
+              childId = child.id;
+              created = true;
+            }
+            visibleNodes.add(childId);
+            if (!currentMaxLen.has(childId)) currentMaxLen.set(childId, 0);
+
+            const isEnd = idx === wRunes.length - 1;
+            if (isEnd && wRunes.length > (currentMaxLen.get(childId) || 0)) {
+              currentMaxLen.set(childId, wRunes.length);
+              nodes[childId].finalMaxLen = wRunes.length;
+            }
+
+            snap({
+              phase: 1,
+              title: `插入敏感词「${rawWord}」— 字符 '${r}'${isEnd ? "（词尾）" : ""}`,
+              desc: created
+                ? `节点「${cur.pathStr}」下没有 '${r}' 分支，新建子节点「${nodes[childId].pathStr}」${isEnd ? `，标记词尾 maxLen = ${wRunes.length}` : ""}。`
+                : `复用已有前缀节点「${nodes[childId].pathStr}」${isEnd ? `，更新词尾 maxLen = ${currentMaxLen.get(childId)}` : ""}。`,
+              codeRef: "insert(word)",
+              curNode: childId,
+              activeEdge: { from: cur.id, to: childId },
+              highlightHitNode: isEnd ? childId : -1
+            });
+
+            cur = nodes[childId];
+          }
+        }
+
+        // ==================== 阶段 2：BFS 构建 fail 指针与 maxLen 传播 ====================
+        const phase2Start = steps.length;
+        const queue = [];
+
+        snap({
+          phase: 2,
+          title: "开始阶段 2：BFS 逐层构建 fail 失配指针",
+          desc: "核心思想和 KMP 的 next 数组一致：fail 指向“当前路径的最长有效后缀”。按层（BFS）构建，保证算子节点时，父辈的 fail 都已经就绪。",
+          codeRef: "buildFail() — BFS 初始化",
+          curNode: 0
+        });
+
+        for (const [, childId] of root.children.entries()) {
+          currentFail.set(childId, 0);
+          nodes[childId].finalFail = 0;
+          queue.push(childId);
+        }
+        snap({
+          phase: 2,
+          title: `第一层 ${queue.length} 个节点入队，fail 统一指向 root`,
+          desc: "深度为 1 的节点没有更短的非空真后缀，所以它们的 fail 全部指向 root，并加入 BFS 队列。",
+          codeRef: "buildFail() — depth 1",
+          curNode: 0,
+          bfsQueue: queue,
+          bfsHead: 0
+        });
+
+        for (let head = 0; head < queue.length; head++) {
+          const curId = queue[head];
+          const cur = nodes[curId];
+          for (const [r, childId] of cur.children.entries()) {
+            const child = nodes[childId];
+            let f = currentFail.get(curId);
+            while (f !== undefined && f !== -1 && !nodes[f].children.has(r)) {
+              if (f === 0) {
+                f = -1;
+                break;
+              }
+              f = currentFail.get(f);
+            }
+            const targetFail = (f === undefined || f === -1) ? 0 : nodes[f].children.get(r);
+            currentFail.set(childId, targetFail);
+            child.finalFail = targetFail;
+
+            const inheritedLen = currentMaxLen.get(targetFail) || 0;
+            const prevLen = currentMaxLen.get(childId) || 0;
+            let didPropagate = false;
+            if (inheritedLen > prevLen) {
+              currentMaxLen.set(childId, inheritedLen);
+              child.finalMaxLen = inheritedLen;
+              propagatedNodes.add(childId);
+              didPropagate = true;
+            }
+
+            queue.push(childId);
+
+            const failExplain = targetFail === 0
+              ? `沿父节点「${cur.pathStr}」的 fail 链向上找 '${r}' 边未命中，因此 fail 指向 root。`
+              : `父节点「${cur.pathStr}」的 fail 链上找到了 '${r}' 边 → 「${child.pathStr}」的 fail 指向最长后缀「${nodes[targetFail].pathStr}」！`;
+
+            const propExplain = didPropagate
+              ? ` ✨ 关键优化：fail 目标「${nodes[targetFail].pathStr}」是敏感词尾（maxLen=${inheritedLen}），立刻向下传播给「${child.pathStr}」，扫描时无需再爬 fail 链！`
+              : "";
+
+            snap({
+              phase: 2,
+              title: `为「${child.pathStr}」连 fail → 「${nodes[targetFail].pathStr}」${didPropagate ? `（传播 maxLen=${inheritedLen}）` : ""}`,
+              desc: failExplain + propExplain,
+              codeRef: didPropagate ? "buildFail() — maxLen 后缀传播" : "buildFail() — BFS 连 fail",
+              curNode: childId,
+              activeEdge: { from: curId, to: childId },
+              activeFailEdge: { from: childId, to: targetFail },
+              highlightHitNode: didPropagate ? childId : -1,
+              bfsQueue: queue,
+              bfsHead: head
+            });
+          }
+        }
+
+        // ==================== 阶段 3：扫描弹幕与原地打码 ====================
+        const phase3Start = steps.length;
+        snap({
+          phase: 3,
+          title: `开始阶段 3：单趟扫描弹幕「${text}」（共 ${runes.length} 字）`,
+          desc: "运行期完全不遍历词库！只拿弹幕按 rune 从左到右走一遍：有边就走，没边就跳 fail。整趟扫描 fail 跳转总数严格 ≤ N，复杂度 O(N)。",
+          codeRef: "Filter(text) → nextState",
+          curNode: 0,
+          scanIndex: -1,
+          failJumpCount: 0,
+          hitCount: 0
+        });
+
+        let curId = 0;
+        let failJumpCount = 0;
+        let hitCount = 0;
+
+        for (let i = 0; i < runes.length; i++) {
+          const origR = runes[i];
+          const nr = origR.toLowerCase();
+
+          while (curId !== 0 && !nodes[curId].children.has(nr)) {
+            const nextFail = currentFail.get(curId) ?? 0;
+            failJumpCount++;
+            snap({
+              phase: 3,
+              title: `读到弹幕[${i}] '${origR}'：节点「${nodes[curId].pathStr}」无 '${nr}' 边 → 跳 fail 到「${nodes[nextFail].pathStr}」`,
+              desc: `当前前缀失配，不回退弹幕下标 i=${i}，直接沿橙色虚线 fail 指针跳到最长有效后缀「${nodes[nextFail].pathStr}」继续匹配。`,
+              codeRef: "nextState() — cur = cur.fail",
+              curNode: nextFail,
+              activeFailEdge: { from: curId, to: nextFail },
+              scanIndex: i,
+              failJumpCount,
+              hitCount
+            });
+            curId = nextFail;
+          }
+
+          if (nodes[curId].children.has(nr)) {
+            const prevId = curId;
+            curId = nodes[curId].children.get(nr);
+            const ml = currentMaxLen.get(curId) || 0;
+
+            if (ml > 0) {
+              hitCount++;
+              const start = Math.max(0, i - ml + 1);
+              const justMasked = [];
+              for (let j = start; j <= i; j++) {
+                maskedSet.add(j);
+                justMasked.push(j);
+              }
+              const hitWord = runes.slice(start, i + 1).join("");
+              snap({
+                phase: 3,
+                title: `读到弹幕[${i}] '${origR}' → 命中敏感词「${hitWord}」（maxLen=${ml}），原地打码 [${start}..${i}]！`,
+                desc: `沿边 '${nr}' 走到节点「${nodes[curId].pathStr}」，发现 maxLen = ${ml} > 0，直接把 runes[${start}..${i}] 覆盖为 '*'。${propagatedNodes.has(curId) ? "（注意：该命中是通过阶段 2 的 fail 后缀传播一步捕获的！）" : ""}`,
+                codeRef: "Filter() — runes[start..i] = '*'",
+                curNode: curId,
+                activeEdge: { from: prevId, to: curId },
+                highlightHitNode: curId,
+                scanIndex: i,
+                justMasked,
+                failJumpCount,
+                hitCount
+              });
+            } else {
+              snap({
+                phase: 3,
+                title: `读到弹幕[${i}] '${origR}'：沿 '${nr}' 边前进到「${nodes[curId].pathStr}」`,
+                desc: `成功匹配前缀「${nodes[curId].pathStr}」，当前节点 maxLen = 0（暂未形成完整敏感词），继续读下一个字。`,
+                codeRef: "nextState() — cur.children[nr]",
+                curNode: curId,
+                activeEdge: { from: prevId, to: curId },
+                scanIndex: i,
+                failJumpCount,
+                hitCount
+              });
+            }
+          } else {
+            snap({
+              phase: 3,
+              title: `读到弹幕[${i}] '${origR}'：root 无 '${nr}' 分支，停留在 root`,
+              desc: `字符 '${origR}' 不是任何敏感词的开头，O(1) 哈希查表未命中，原地停在 root 并直接前进到下一字符。`,
+              codeRef: "nextState() — return root",
+              curNode: 0,
+              scanIndex: i,
+              failJumpCount,
+              hitCount
+            });
+          }
+        }
+
+        const finalMasked = runes.map((r, idx) => (maskedSet.has(idx) ? "*" : r)).join("");
+        snap({
+          phase: 3,
+          title: `扫描完成！脱敏结果：「${finalMasked}」`,
+          desc: `整条弹幕长 N=${runes.length}，仅扫描一遍，累计 fail 跳转 ${failJumpCount} 次（严格 ≤ N），命中 ${hitCount} 次。无论词库是 10 个词还是 10 万个词，运行时扫描步数都只取决于弹幕长度 N。`,
+          codeRef: "return string(runes), hit",
+          curNode: curId,
+          scanIndex: runes.length,
+          failJumpCount,
+          hitCount
+        });
+
+        layoutTree(nodes);
+
+        return {
+          nodes,
+          steps,
+          runes,
+          phaseStart: { 1: phase1Start, 2: phase2Start, 3: phase3Start }
+        };
+      }
+
+      function layoutTree(nodes) {
+        const subWidth = new Array(nodes.length).fill(1);
+        let maxDepth = 0;
+
+        function dfsWidth(id) {
+          const n = nodes[id];
+          if (n.depth > maxDepth) maxDepth = n.depth;
+          if (n.children.size === 0) {
+            subWidth[id] = 1;
+            return 1;
+          }
+          let sum = 0;
+          for (const [, cid] of n.children.entries()) {
+            sum += dfsWidth(cid);
+          }
+          subWidth[id] = sum;
+          return sum;
+        }
+        dfsWidth(0);
+
+        const leafGap = 104;
+        const levelGap = 82;
+        const padX = 70;
+        const padY = 48;
+        const totalW = Math.max(760, subWidth[0] * leafGap + padX * 2);
+        const totalH = Math.max(300, (maxDepth + 1) * levelGap + padY + 24);
+
+        function assignPos(id, leftX, rightX) {
+          const n = nodes[id];
+          n.x = (leftX + rightX) / 2;
+          n.y = padY + n.depth * levelGap;
+          let curX = leftX;
+          for (const [, cid] of n.children.entries()) {
+            const w = ((rightX - leftX) * subWidth[cid]) / subWidth[id];
+            assignPos(cid, curX, curX + w);
+            curX += w;
+          }
+        }
+        assignPos(0, padX, totalW - padX);
+
+        const svg = $("acSvg");
+        svg.setAttribute("width", String(Math.round(totalW)));
+        svg.setAttribute("height", String(Math.round(totalH)));
+        svg.setAttribute("viewBox", `0 0 ${Math.round(totalW)} ${Math.round(totalH)}`);
+      }
+
+      function svgEl(tag, attrs = {}) {
+        const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [k, v] of Object.entries(attrs)) {
+          el.setAttribute(k, String(v));
+        }
+        return el;
+      }
+
+      function render() {
+        const step = state.steps[state.stepIdx];
+        if (!step) return;
+
+        document.querySelectorAll(".phase-tab").forEach((btn) => {
+          const p = Number(btn.dataset.phase);
+          if (p === step.phase) {
+            btn.style.background = "var(--primary)";
+            btn.style.color = "var(--primary-foreground)";
+            btn.style.borderColor = "var(--primary)";
+          } else {
+            btn.style.background = "transparent";
+            btn.style.color = "var(--muted-foreground)";
+            btn.style.borderColor = "var(--border)";
+          }
+        });
+
+        document.querySelectorAll(".preset-btn").forEach((btn) => {
+          if (btn.dataset.preset === state.preset) {
+            btn.style.background = "var(--secondary)";
+            btn.style.color = "var(--foreground)";
+            btn.style.borderColor = "var(--primary)";
+          } else {
+            btn.style.background = "transparent";
+            btn.style.color = "var(--muted-foreground)";
+            btn.style.borderColor = "var(--border)";
+          }
+        });
+
+        const phaseMeta = {
+          1: { label: "阶段 1 · 构建 Trie", color: "var(--chart-1)" },
+          2: { label: "阶段 2 · BFS 建 fail & maxLen", color: "var(--warning)" },
+          3: { label: "阶段 3 · O(N) 扫描与打码", color: "var(--success)" }
+        }[step.phase];
+
+        const badge = $("phaseBadge");
+        badge.textContent = phaseMeta.label;
+        badge.style.background = `color-mix(in srgb, ${phaseMeta.color} 18%, transparent)`;
+        badge.style.color = phaseMeta.color;
+        $("narratorCard").style.borderLeftColor = phaseMeta.color;
+        $("codeRef").textContent = step.codeRef;
+        $("stepTitle").textContent = step.title;
+        $("stepDesc").textContent = step.desc;
+
+        $("stepSlider").max = String(state.steps.length - 1);
+        $("stepSlider").value = String(state.stepIdx);
+        $("stepCounter").textContent = `${state.stepIdx + 1} / ${state.steps.length}`;
+        $("prevBtn").disabled = state.stepIdx <= 0;
+        $("nextBtn").disabled = state.stepIdx >= state.steps.length - 1;
+
+        $("statN").textContent = String(state.runes.length);
+        const scanned = step.phase < 3 ? 0 : Math.min(state.runes.length, step.scanIndex + 1);
+        $("statScanned").textContent = String(Math.max(0, scanned));
+        $("statFails").textContent = String(step.failJumpCount);
+        $("statHits").textContent = String(step.hitCount);
+
+        const bfsBar = $("bfsQueueBar");
+        if (step.phase === 2 && step.bfsQueue.length > 0) {
+          bfsBar.classList.remove("hidden");
+          const wrap = $("bfsQueueItems");
+          wrap.innerHTML = "";
+          step.bfsQueue.forEach((nid, idx) => {
+            const pill = document.createElement("span");
+            pill.textContent = state.nodes[nid].pathStr;
+            pill.className = "bfs-pill";
+            if (idx === step.bfsHead) {
+              pill.style.background = "var(--warning)";
+              pill.style.color = "var(--primary-foreground)";
+              pill.style.borderColor = "var(--warning)";
+            } else if (idx < step.bfsHead) {
+              pill.style.opacity = "0.4";
+            }
+            wrap.appendChild(pill);
+          });
+        } else {
+          bfsBar.classList.add("hidden");
+        }
+
+        renderSVG(step);
+        renderTape(step);
+      }
+
+      function renderSVG(step) {
+        const layerTrie = $("layerTrieEdges");
+        const layerFail = $("layerFailEdges");
+        const layerNodes = $("layerNodes");
+        const layerCursor = $("layerCursor");
+        layerTrie.innerHTML = "";
+        layerFail.innerHTML = "";
+        layerNodes.innerHTML = "";
+        layerCursor.innerHTML = "";
+
+        const showRootFail = $("showRootFail").checked;
+        const R = 21;
+
+        for (const n of state.nodes) {
+          if (n.parentId === -1 || !step.visibleNodes.has(n.id)) continue;
+          const p = state.nodes[n.parentId];
+          const isActive = step.activeEdge && step.activeEdge.from === p.id && step.activeEdge.to === n.id;
+
+          const dx = n.x - p.x;
+          const dy = n.y - p.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const x1 = p.x + (dx / dist) * R;
+          const y1 = p.y + (dy / dist) * R;
+          const x2 = n.x - (dx / dist) * (R + 4);
+          const y2 = n.y - (dy / dist) * (R + 4);
+
+          layerTrie.appendChild(svgEl("line", {
+            x1, y1, x2, y2,
+            stroke: isActive ? "var(--primary)" : "var(--border)",
+            "stroke-width": isActive ? 3 : 1.75,
+            "marker-end": isActive ? "url(#arrowTrieActive)" : "url(#arrowTrie)"
+          }));
+
+          const mx = (x1 + x2) / 2;
+          const my = (y1 + y2) / 2;
+          const nx = -dy / dist;
+          const ny = dx / dist;
+          const lx = mx + nx * 11;
+          const ly = my + ny * 11;
+
+          layerTrie.appendChild(svgEl("rect", {
+            x: lx - 10, y: ly - 9, width: 20, height: 18, rx: 4,
+            fill: "var(--background)"
+          }));
+          const lbl = svgEl("text", {
+            x: lx, y: ly + 4,
+            "text-anchor": "middle",
+            "font-size": 12,
+            "font-weight": isActive ? "700" : "500",
+            fill: isActive ? "var(--primary)" : "var(--muted-foreground)"
+          });
+          lbl.textContent = n.ch;
+          layerTrie.appendChild(lbl);
+        }
+
+        for (const [fromId, toId] of step.fails.entries()) {
+          if (!step.visibleNodes.has(fromId) || !step.visibleNodes.has(toId)) continue;
+          const isActive = step.activeFailEdge && step.activeFailEdge.from === fromId && step.activeFailEdge.to === toId;
+          if (toId === 0 && !showRootFail && !isActive) continue;
+
+          const a = state.nodes[fromId];
+          const b = state.nodes[toId];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 1;
+
+          const bend = Math.min(80, Math.max(34, dist * 0.28)) * (a.x <= b.x ? -1 : 1);
+          const cx = (a.x + b.x) / 2 + (-dy / dist) * bend;
+          const cy = (a.y + b.y) / 2 + (dx / dist) * bend;
+
+          const tx = b.x - cx;
+          const ty = b.y - cy;
+          const tdist = Math.hypot(tx, ty) || 1;
+          const ex = b.x - (tx / tdist) * (R + 4);
+          const ey = b.y - (ty / tdist) * (R + 4);
+
+          const sx = cx - a.x;
+          const sy = cy - a.y;
+          const sdist = Math.hypot(sx, sy) || 1;
+          const stx = a.x + (sx / sdist) * R;
+          const sty = a.y + (sy / sdist) * R;
+
+          const path = svgEl("path", {
+            d: `M ${stx} ${sty} Q ${cx} ${cy} ${ex} ${ey}`,
+            fill: "none",
+            stroke: isActive ? "var(--error)" : "var(--warning)",
+            "stroke-width": isActive ? 3 : 1.5,
+            "stroke-dasharray": "5 4",
+            opacity: isActive ? 1 : (toId === 0 ? 0.32 : 0.72),
+            "marker-end": isActive ? "url(#arrowFailActive)" : "url(#arrowFail)"
+          });
+          if (isActive) path.classList.add("fail-active");
+          layerFail.appendChild(path);
+        }
+
+        for (const n of state.nodes) {
+          if (!step.visibleNodes.has(n.id)) continue;
+          const ml = step.maxLens.get(n.id) || 0;
+          const isCur = step.curNode === n.id;
+          const isHitFlash = step.highlightHitNode === n.id;
+          const isProp = step.propagated.has(n.id);
+
+          const g = svgEl("g", { class: "node-group" });
+
+          const fillColor = isHitFlash
+            ? "color-mix(in srgb, var(--error) 28%, var(--card))"
+            : (ml > 0
+              ? "color-mix(in srgb, var(--error) 12%, var(--card))"
+              : (isCur ? "color-mix(in srgb, var(--primary) 16%, var(--card))" : "var(--card)"));
+
+          const strokeColor = isHitFlash || ml > 0
+            ? "var(--error)"
+            : (isCur ? "var(--primary)" : "var(--border)");
+
+          g.appendChild(svgEl("circle", {
+            cx: n.x, cy: n.y, r: R,
+            fill: fillColor,
+            stroke: strokeColor,
+            "stroke-width": isCur || isHitFlash ? 3 : 1.8
+          }));
+
+          const txt = svgEl("text", {
+            x: n.x, y: n.y + 4.5,
+            "text-anchor": "middle",
+            "font-size": n.id === 0 ? 12 : 14,
+            "font-weight": "700",
+            fill: "var(--foreground)"
+          });
+          txt.textContent = n.id === 0 ? "root" : n.ch;
+          g.appendChild(txt);
+
+          if (n.id !== 0) {
+            const sub = svgEl("text", {
+              x: n.x, y: n.y + R + 14,
+              "text-anchor": "middle",
+              "font-size": 12,
+              fill: "var(--muted-foreground)"
+            });
+            sub.textContent = n.pathStr;
+            g.appendChild(sub);
+          }
+
+          if (ml > 0) {
+            const bx = n.x + R - 2;
+            const by = n.y - R + 2;
+            const badgeText = isProp ? `L=${ml}↑` : `L=${ml}`;
+            const bw = isProp ? 44 : 36;
+            g.appendChild(svgEl("rect", {
+              x: bx - 4, y: by - 11, width: bw, height: 18, rx: 9,
+              fill: isProp ? "var(--warning)" : "var(--error)"
+            }));
+            const bt = svgEl("text", {
+              x: bx - 4 + bw / 2, y: by + 2,
+              "text-anchor": "middle",
+              "font-size": 12,
+              "font-weight": "700",
+              fill: "var(--primary-foreground)"
+            });
+            bt.textContent = badgeText;
+            g.appendChild(bt);
+          }
+
+          layerNodes.appendChild(g);
+        }
+
+        const curNode = state.nodes[step.curNode];
+        if (curNode && step.visibleNodes.has(curNode.id)) {
+          layerCursor.appendChild(svgEl("circle", {
+            cx: 0, cy: 0, r: R + 6,
+            fill: "none",
+            stroke: "var(--primary)",
+            "stroke-width": 2.5,
+            "stroke-dasharray": "4 3",
+            class: "cursor-ring",
+            transform: `translate(${curNode.x}, ${curNode.y})`
+          }));
+        }
+      }
+
+      function renderTape(step) {
+        const tape = $("charTape");
+        tape.innerHTML = "";
+
+        const maskedChars = state.runes.map((r, idx) => (step.maskedSet.has(idx) ? "*" : r));
+        $("maskedPreview").textContent = maskedChars.join("");
+
+        state.runes.forEach((r, idx) => {
+          const isCurrent = step.phase === 3 && step.scanIndex === idx;
+          const isMasked = step.maskedSet.has(idx);
+          const isJustMasked = step.justMasked.includes(idx);
+
+          const cell = document.createElement("div");
+          cell.className = "char-cell";
+
+          if (isJustMasked) {
+            cell.style.background = "color-mix(in srgb, var(--error) 22%, var(--background))";
+            cell.style.borderColor = "var(--error)";
+            cell.style.transform = "translateY(-3px)";
+          } else if (isCurrent) {
+            cell.style.background = "color-mix(in srgb, var(--primary) 16%, var(--background))";
+            cell.style.borderColor = "var(--primary)";
+            cell.style.transform = "translateY(-3px)";
+          } else if (isMasked) {
+            cell.style.background = "color-mix(in srgb, var(--error) 10%, var(--background))";
+            cell.style.borderColor = "var(--error)";
+          }
+
+          if (isCurrent) {
+            const ptr = document.createElement("span");
+            ptr.textContent = "▼ i";
+            ptr.className = "char-ptr mono";
+            cell.appendChild(ptr);
+          }
+
+          const mainChar = document.createElement("span");
+          mainChar.className = "char-main";
+          mainChar.textContent = isMasked ? "*" : r;
+          mainChar.style.color = isMasked ? "var(--error)" : "var(--foreground)";
+          cell.appendChild(mainChar);
+
+          const sub = document.createElement("span");
+          sub.className = "char-sub mono";
+          sub.textContent = isMasked ? r : String(idx);
+          cell.appendChild(sub);
+
+          tape.appendChild(cell);
+        });
+      }
+
+      function stopPlay() {
+        state.playing = false;
+        if (state.timer) {
+          clearInterval(state.timer);
+          state.timer = null;
+        }
+        $("playBtn").textContent = "▶ 播放";
+      }
+
+      function startPlay() {
+        if (state.stepIdx >= state.steps.length - 1) {
+          state.stepIdx = 0;
+        }
+        state.playing = true;
+        $("playBtn").textContent = "⏸ 暂停";
+        const speed = Number($("speedSelect").value) || 950;
+        state.timer = setInterval(() => {
+          if (state.stepIdx < state.steps.length - 1) {
+            state.stepIdx++;
+            render();
+          } else {
+            stopPlay();
+          }
+        }, speed);
+      }
+
+      function loadFromInputs() {
+        stopPlay();
+        const words = parseWords($("dictInput").value);
+        const text = $("textInput").value || "测试弹幕";
+        if (words.length === 0) {
+          words.push("sb");
+          $("dictInput").value = "sb";
+        }
+        const sim = buildSimulation(words, text);
+        state.nodes = sim.nodes;
+        state.steps = sim.steps;
+        state.runes = sim.runes;
+        state.phaseStart = sim.phaseStart;
+        state.stepIdx = 0;
+        render();
+      }
+
+      function applyPreset(name) {
+        state.preset = name;
+        $("dictInput").value = PRESETS[name].words;
+        $("textInput").value = PRESETS[name].text;
+        loadFromInputs();
+      }
+
+      document.querySelectorAll(".preset-btn").forEach((btn) => {
+        btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+      });
+
+      document.querySelectorAll(".phase-tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          stopPlay();
+          const p = Number(btn.dataset.phase);
+          state.stepIdx = state.phaseStart[p] ?? 0;
+          render();
+        });
+      });
+
+      $("applyBtn").addEventListener("click", () => {
+        state.preset = "";
+        loadFromInputs();
+      });
+
+      $("prevBtn").addEventListener("click", () => {
+        stopPlay();
+        if (state.stepIdx > 0) {
+          state.stepIdx--;
+          render();
+        }
+      });
+
+      $("nextBtn").addEventListener("click", () => {
+        stopPlay();
+        if (state.stepIdx < state.steps.length - 1) {
+          state.stepIdx++;
+          render();
+        }
+      });
+
+      $("playBtn").addEventListener("click", () => {
+        if (state.playing) stopPlay();
+        else startPlay();
+      });
+
+      $("resetBtn").addEventListener("click", () => {
+        stopPlay();
+        state.stepIdx = 0;
+        render();
+      });
+
+      $("stepSlider").addEventListener("input", (e) => {
+        stopPlay();
+        state.stepIdx = Number(e.target.value);
+        render();
+      });
+
+      $("speedSelect").addEventListener("change", () => {
+        if (state.playing) {
+          stopPlay();
+          startPlay();
+        }
+      });
+
+      $("showRootFail").addEventListener("change", render);
+
+      window.addEventListener("keydown", (e) => {
+        if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT")) {
+          return;
+        }
+        if (e.code === "ArrowRight") {
+          e.preventDefault();
+          $("nextBtn").click();
+        } else if (e.code === "ArrowLeft") {
+          e.preventDefault();
+          $("prevBtn").click();
+        } else if (e.code === "Space") {
+          e.preventDefault();
+          $("playBtn").click();
+        }
+      });
+
+      applyPreset("live");
+    })();
+  </script>
+</body>
+</html>

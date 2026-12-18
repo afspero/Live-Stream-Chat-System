@@ -32,12 +32,13 @@ type Client struct {
 	Room   *Room           // 当前所属房间指针
 
 	// send 为当前连接的异步下行队列：
-	//   - 写入方：仅 Room.Run() 广播时通过非阻塞 select 投递
-	//   - 读取方：仅 Client.WritePump() 顺序取出写入网络
+	//   - 写入方：仅 Room.Run() 广播时通过非阻塞 select 投递（或 sendNotice 单播系统提示）
+	//   - 读取方：仅 Client.WritePump() 顺序取出写入网络并在发送完毕后调用 frame.Release()
 	//   - 关闭权：唯一收口在 Room.Run() 的 unregister 分支，杜绝 send on closed channel panic
-	send           chan []byte
+	send           chan *Frame
 	HistorySaver   HistorySaver
 	RateLimiter    RateLimiter
+	ContentFilter  ContentFilter
 	MessageBus     MessageBus
 	EventPublisher EventPublisher
 
@@ -56,7 +57,7 @@ func NewClient(conn *websocket.Conn, roomID, userID int64, room *Room) *Client {
 		RoomID:     roomID,
 		UserID:     userID,
 		Room:       room,
-		send:       make(chan []byte, clientSendBufSize),
+		send:       make(chan *Frame, clientSendBufSize),
 		writeWait:  defaultWriteWait,
 		pongWait:   defaultPongWait,
 		pingPeriod: (defaultPongWait * 9) / 10, // 54s < 60s，留出 6s 网络往返余量等 Pong 返回
@@ -126,7 +127,7 @@ func (c *Client) WritePump() {
 
 	for {
 		select {
-		case msg, ok := <-c.send:
+		case frame, ok := <-c.send:
 			// 每次写网络前重置写超时，避免慢客户端/半开连接导致 WriteMessage 永久卡死
 			_ = c.Conn.SetWriteDeadline(time.Now().Add(c.writeWait))
 			if !ok {
@@ -137,7 +138,10 @@ func (c *Client) WritePump() {
 				)
 				return
 			}
-			if err := c.Conn.WriteMessage(websocket.TextMessage, msg); err != nil {
+			err := c.Conn.WriteMessage(websocket.TextMessage, frame.Data())
+			// 写完网卡后立即释放引用：最后一个读完该帧的协程将其归还 sync.Pool
+			frame.Release()
+			if err != nil {
 				// 写入失败（对端断连或写超时），直接退出并触发 defer Close 联动 ReadPump 清理
 				return
 			}
@@ -177,6 +181,11 @@ func (c *Client) handleMessage(rawMsg []byte) {
 			c.sendNotice("发言太快，请稍后再试")
 			return
 		}
+	}
+
+	// 敏感词过滤（限流放行后、序列化/落盘/广播之前统一脱敏，确保全链路一致干净）
+	if c.ContentFilter != nil {
+		msg.Content, _ = c.ContentFilter.Filter(msg.Content)
 	}
 
 	// 强制覆盖 MsgID / RoomID / UserID 防伪造，并由服务端统一打权威时间戳
@@ -237,7 +246,7 @@ func (c *Client) sendNotice(text string) {
 		return
 	}
 	select {
-	case c.send <- payload:
+	case c.send <- newStaticFrame(payload):
 	default:
 	}
 }

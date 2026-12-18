@@ -25,6 +25,9 @@ func main() {
 	kafkaAddr := flag.String("kafka", "localhost:9092", "Kafka 地址（置空关闭异步落盘）")
 	kafkaTopic := flag.String("kafka-topic", mq.DefaultTopic, "Kafka Topic")
 	mysqlDSN := flag.String("mysql", repo.DefaultMySQLDSN, "MySQL DSN（缓存未命中回源，置空关闭）")
+	sensitiveWords := flag.String("sensitive-words", strings.Join(guard.DefaultSensitiveWords(), ","), "敏感词列表（逗号分隔，置空关闭过滤）")
+	batchWindow := flag.Duration("batch-window", ws.DefaultBatchWindow, "弹幕批量聚合窗口（如 100ms，0 关闭聚合）")
+	batchSize := flag.Int("batch-size", ws.DefaultMaxBatchSize, "单帧最大聚合弹幕条数")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -38,9 +41,14 @@ func main() {
 	defer rdb.Close()
 
 	hub := ws.NewHub()
+	hub.SetBatchConfig(*batchWindow, *batchSize)
 	store := cache.NewHistoryStore(rdb, 100)
 	hub.SetHistorySaver(store)
 	hub.SetRateLimiter(guard.NewRateLimiter(rdb, 5, 3*time.Second))
+	if words := guard.ParseSensitiveWords(*sensitiveWords); len(words) > 0 {
+		hub.SetContentFilter(guard.NewSensitiveFilter(words))
+		log.Printf("sensitive filter enabled (words=%d)", len(words))
+	}
 	hub.SetMessageBus(cache.NewPubSub(rdb))
 
 	// 2. Kafka：异步削峰落盘（退出时 defer Flush 防丢缓冲）
@@ -59,7 +67,7 @@ func main() {
 	// 4. 启动 HTTP/WS 服务并监听信号优雅停机
 	srv := &http.Server{Addr: *addr, Handler: api.NewRouter(hub, historyReader)}
 	go func() {
-		log.Printf("server listening on %s (redis=%s kafka=%s)", *addr, *redisAddr, *kafkaAddr)
+		log.Printf("server listening on %s (redis=%s kafka=%s batch=%v/%d)", *addr, *redisAddr, *kafkaAddr, *batchWindow, *batchSize)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server failed: %v", err)
 		}

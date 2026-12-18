@@ -177,3 +177,32 @@
   3. 执行 `docker compose start mysql` 恢复数据库；
   4. 等待数秒查库，确认宕机期间发出的 20 条弹幕全部自动落库，**无丢失、无重复**。
 - [ ] 补齐 Producer/Consumer/Repo 单元测试（含幂等去重测试）与 `DEVLOG.md` 记录，提交 `git commit`。
+
+---
+
+## Day 8~10：高并发升级亮点（AC 自动机敏感词 + 100ms 批量聚合广播 + `sync.Pool` 缓冲复用）
+
+**目标**：攻克热点大直播间三大生产难点——**毫秒级风控脱敏**、**抗广播风暴（100ms 批量聚合推送）**、**降低高频广播 GC 压力（`sync.Pool` 引用计数帧复用）**。
+
+### 三块积木顺序接入
+
+- [x] **积木 6A — AC 自动机敏感词过滤（`internal/guard/sensitive.go`）**
+  - 实现基于 Trie + BFS 失败指针的 Aho-Corasick 自动机，支持中文/Unicode `rune` 匹配、忽略大小写、重叠词最长覆盖替换为 `*`。
+  - 无敏感词快路径零堆分配（0 allocs/op），词库构建后只读并发安全无锁。
+  - 通过 `ws.ContentFilter` 接口注入 `Hub`/`Client`，在广播、Redis 历史缓存与 Kafka 落盘之前统一脱敏。
+- [x] **积木 6B — 100ms 时间窗口批量聚合广播（`internal/ws/room.go`）**
+  - 在 `Room.Run()` 引入懒启动单次定时器（空房/静默房间 `timerC == nil` 零空转开销），攒满 **64 条**或等待满 **100ms** 合并推送。
+  - 单条消息保持 `{...}` 零开销直发，多条消息合并为 JSON 数组帧 `[{...},{...}]`（前端 `web/index.html` 已原生兼容），大幅降低系统调用次数。
+  - `Hub` 支持 `SetBatchConfig(window, maxSize)`（`window <= 0` 可关闭批处理，方便 Day 11~14 压测对比优化前后数据）。
+- [x] **积木 6C — `sync.Pool` 引用计数广播帧复用（`internal/ws/pool.go`）**
+  - 批量聚合拼帧时从 `sync.Pool` 复用底层 `[]byte` 缓冲，通过原子引用计数（`Retain` / `Release`）在所有 `Client.WritePump` 发送完成后归还缓冲池（超大帧不归还防内存滞留），杜绝并发写-读数据竞争。
+- [x] **服务端接线与全量验证（`cmd/server/main.go` + 单测/基准测试）**
+  - `cmd/server` 增加 `-batch-window`、`-batch-size`、`-sensitive-words` 参数并默认启用敏感词过滤与 100ms 批量广播。
+  - 补齐 AC 自动机单测/基准测试、房间批量聚合与 `sync.Pool` 并发单测/基准测试、`cmd/server` 端到端集成测试，通过 `go test -race ./...` 验证。
+
+### 验收标准
+
+- [x] AC 自动机单元测试全绿（中文/英文大小写/重叠敏感词/无命中零分配），基准测试显著领先朴素逐词扫描。
+- [x] 批量聚合广播单元测试全绿（单条对象直发、多条窗口合并为 JSON 数组、满批提前刷出、零定时器和协程泄漏）。
+- [ ] `go test -race -v ./...` 全量通过，无任何 `DATA RACE`。
+- [ ] 基准测试量化对比 `sync.Pool` 复用前后的内存分配次数（`B/op`、`allocs/op`），记录到 `DEVLOG.md` 并提交 `git commit`。
